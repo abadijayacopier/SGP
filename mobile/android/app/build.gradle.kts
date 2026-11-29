@@ -23,10 +23,20 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            keyAlias = "bpplembeyan"
+            keyPassword = "bpplembeyan2026"
+            storeFile = file("../keystore/release.keystore")
+            storePassword = "bpplembeyan2026"
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
     buildTypes {
         release {
-            // Signing with the debug keys so GitHub Actions can build release APK without external secrets
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
