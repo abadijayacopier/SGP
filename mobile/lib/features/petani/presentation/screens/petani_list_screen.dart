@@ -107,7 +107,11 @@ class _PetaniListScreenState extends State<PetaniListScreen> {
         }).toList();
         _isLoading = false;
         if (_petaniList.isEmpty) {
-          _errorMessage = 'Gagal terhubung ke server dan belum ada data cache offline.';
+          if (_searchController.text.trim().isNotEmpty || _selectedDesa != 'SEMUA') {
+            _errorMessage = 'Tidak ditemukan data petani yang cocok dengan pencarian / filter desa.';
+          } else {
+            _errorMessage = 'Belum ada data petani offline. Silakan lakukan sinkronisasi data.';
+          }
         }
       });
     }

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -5,9 +6,15 @@ import 'package:latlong2/latlong.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/services/gps_service.dart';
+import '../../../../core/database/app_database.dart';
 import '../../providers/survey_provider.dart';
 
-/// Layar Peta Spasial GIS Satelit Esri World Imagery (Mobile Native)
+enum MapLayerType {
+  esriSatellite,
+  openStreetMap,
+}
+
+/// Layar Peta Spasial GIS Interaktif Lembeyan dengan Multi-Layer & Reset Patok
 class FieldMapScreen extends ConsumerStatefulWidget {
   const FieldMapScreen({super.key});
 
@@ -20,14 +27,18 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
   final GpsService _gpsService = GpsService();
   LatLng? _currentGpsPos;
   double _gpsAccuracy = 0.0;
+  MapLayerType _currentLayer = MapLayerType.esriSatellite;
+  bool _showNeighborLahan = true;
+  List<Map<String, dynamic>> _neighborPolygons = [];
 
   // Titik default Kecamatan Lembeyan, Magetan
-  static const LatLng _centerLembeyan = LatLng(-7.7123, 111.3456);
+  static const LatLng _centerLembeyan = LatLng(-7.7223, 111.3706);
 
   @override
   void initState() {
     super.initState();
     _initGps();
+    _loadNeighborLahan();
   }
 
   Future<void> _initGps() async {
@@ -39,6 +50,217 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
       });
       _mapController.move(pos.position, 17.0);
     }
+  }
+
+  Future<void> _loadNeighborLahan() async {
+    try {
+      final db = await AppDatabase.instance.database;
+      final rows = await db.query('cached_lahan');
+      final List<Map<String, dynamic>> list = [];
+      for (final r in rows) {
+        final rawCoords = r['coordinates_json'] as String? ?? '[]';
+        final decoded = jsonDecode(rawCoords) as List<dynamic>;
+        final points = decoded.map((c) {
+          final lat = (c[0] as num).toDouble();
+          final lng = (c[1] as num).toDouble();
+          return LatLng(lat, lng);
+        }).toList();
+
+        if (points.length >= 3) {
+          list.add({
+            'nama': r['nama_lahan'] ?? 'Lahan',
+            'petani': r['petani_nama'] ?? 'Petani',
+            'luas': r['luas_ha'] ?? 0.0,
+            'komoditas': r['komoditas'] ?? 'Padi',
+            'points': points,
+          });
+        }
+      }
+      if (mounted) {
+        setState(() => _neighborPolygons = list);
+      }
+    } catch (_) {}
+  }
+
+  void _confirmResetSurvey(SurveyNotifier notifier) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppColors.danger),
+            SizedBox(width: 8),
+            Text('Reset Poligon Peta', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          ],
+        ),
+        content: const Text(
+          'Apakah Anda yakin ingin menghapus seluruh titik patok yang sudah diukur? Tindakan ini akan mengosongkan gambar sawah saat ini.',
+          style: TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal', style: TextStyle(color: AppColors.textMuted)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              notifier.resetSurvey();
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Titik patok berhasil direset bersih.'),
+                  backgroundColor: AppColors.primaryDark,
+                ),
+              );
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
+            child: const Text('Hapus & Reset'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showFertilizerCalculator(double luasHa) {
+    // Standar Rekomendasi Pemupukan Padi BPP Lembeyan per 1 Hektar:
+    // Urea: 250 kg/Ha
+    // NPK Phonska: 300 kg/Ha
+    // Pupuk Organik: 500 kg/Ha
+    // Kebutuhan Benih: 25 kg/Ha
+    final double urea = luasHa * 250;
+    final double npk = luasHa * 300;
+    final double organik = luasHa * 500;
+    final double benih = luasHa * 25;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: AppColors.primarySurface, shape: BoxShape.circle),
+                  child: const Icon(Icons.calculate, color: AppColors.primary, size: 22),
+                ),
+                const SizedBox(width: 10),
+                const Text(
+                  'Kalkulator Dosis Pupuk Otomatis',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textMain),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Rekomendasi Berimbang BPP Lembeyan untuk Luas Sawah: ${luasHa.toStringAsFixed(2)} Ha (${(luasHa * 10000).toStringAsFixed(0)} m²)',
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+            const Divider(height: 24),
+
+            _buildCalcRow('🌾 Kebutuhan Benih Padi', '${benih.toStringAsFixed(1)} kg', 'Varietas Inpari / Ciherang'),
+            _buildCalcRow('🌿 Pupuk Urea (Subsidi)', '${urea.toStringAsFixed(0)} kg', 'Aplikasi 2 tahap (fase vegetatif)'),
+            _buildCalcRow('🌾 Pupuk NPK Phonska', '${npk.toStringAsFixed(0)} kg', 'Formula 15-10-12'),
+            _buildCalcRow('🍂 Pupuk Organik / Kompos', '${organik.toStringAsFixed(0)} kg', 'Sebagai pembenah struktur tanah sawah'),
+
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(ctx),
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                child: const Text('Tutup Kalkulator', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCalcRow(String label, String value, String sub) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                Text(sub, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.primarySurface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.primaryBorder),
+            ),
+            child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.primaryDark)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showLayerSelector() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Pilih Lapisan Peta GIS', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            ListTile(
+              leading: const Icon(Icons.satellite_alt, color: AppColors.primary),
+              title: const Text('Satelit Resolusi Tinggi (Esri World Imagery)'),
+              subtitle: const Text('Detail pematang dan batas sawah riil'),
+              trailing: _currentLayer == MapLayerType.esriSatellite ? const Icon(Icons.check, color: AppColors.primary) : null,
+              onTap: () {
+                setState(() => _currentLayer = MapLayerType.esriSatellite);
+                Navigator.pop(ctx);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.map, color: AppColors.primary),
+              title: const Text('Peta Jalan & Batas Desa (OpenStreetMap)'),
+              subtitle: const Text('Tampilan peta vektor nama jalan dan desa'),
+              trailing: _currentLayer == MapLayerType.openStreetMap ? const Icon(Icons.check, color: AppColors.primary) : null,
+              onTap: () {
+                setState(() => _currentLayer = MapLayerType.openStreetMap);
+                Navigator.pop(ctx);
+              },
+            ),
+            const Divider(),
+            SwitchListTile(
+              title: const Text('Tampilkan Lahan Sawah Terdaftar'),
+              subtitle: const Text('Menampilkan batas poligon tetangga di sekitar'),
+              value: _showNeighborLahan,
+              activeColor: AppColors.primary,
+              onChanged: (val) {
+                setState(() => _showNeighborLahan = val);
+                Navigator.pop(ctx);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -64,16 +286,29 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
         backgroundColor: AppColors.primaryDark,
         foregroundColor: Colors.white,
         actions: [
+          // Tombol Reset Patok
           IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () => _initGps(),
-            tooltip: 'Pusatkan GPS',
+            icon: const Icon(Icons.delete_sweep, color: Colors.white),
+            tooltip: 'Reset / Hapus Semua Titik Patok',
+            onPressed: survey.points.isEmpty ? null : () => _confirmResetSurvey(surveyNotifier),
+          ),
+          // Tombol Layer
+          IconButton(
+            icon: const Icon(Icons.layers_outlined, color: Colors.white),
+            tooltip: 'Pilih Layer Peta',
+            onPressed: _showLayerSelector,
+          ),
+          // Tombol GPS
+          IconButton(
+            icon: const Icon(Icons.my_location, color: Colors.white),
+            tooltip: 'Pusatkan GPS Saya',
+            onPressed: _initGps,
           ),
         ],
       ),
       body: Stack(
         children: [
-          // 1. Peta Satelit Resolusi Tinggi (Esri World Imagery)
+          // 1. Peta GIS (Esri Satelit atau OSM)
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
@@ -87,20 +322,36 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
             ),
             children: [
               TileLayer(
-                urlTemplate: ApiEndpoints.esriSatelliteUrl,
+                urlTemplate: _currentLayer == MapLayerType.esriSatellite
+                    ? ApiEndpoints.esriSatelliteUrl
+                    : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.bpplembeyan.pertanian_mobile',
                 maxZoom: 19,
               ),
 
-              // Poligon Sawah Hasil Ukur
+              // Poligon Lahan Tetangga yang sudah terdaftar
+              if (_showNeighborLahan && _neighborPolygons.isNotEmpty)
+                PolygonLayer(
+                  polygons: _neighborPolygons.map((n) {
+                    return Polygon(
+                      points: n['points'] as List<LatLng>,
+                      color: const Color(0xFF0284C7).withOpacity(0.25),
+                      borderColor: const Color(0xFF0284C7),
+                      borderStrokeWidth: 2.0,
+                      isFilled: true,
+                    );
+                  }).toList(),
+                ),
+
+              // Poligon Sawah Hasil Ukur Aktif
               if (survey.points.length >= 3)
                 PolygonLayer(
                   polygons: [
                     Polygon(
                       points: survey.points,
-                      color: AppColors.primary.withOpacity(0.35),
+                      color: AppColors.primary.withOpacity(0.38),
                       borderColor: AppColors.primaryLight,
-                      borderStrokeWidth: 3.0,
+                      borderStrokeWidth: 3.5,
                       isFilled: true,
                     ),
                   ],
@@ -113,7 +364,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                     Polyline(
                       points: survey.points,
                       color: AppColors.primaryLight,
-                      strokeWidth: 2.5,
+                      strokeWidth: 3.0,
                     ),
                   ],
                 ),
@@ -124,8 +375,8 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                   for (int i = 0; i < survey.points.length; i++)
                     Marker(
                       point: survey.points[i],
-                      width: 24,
-                      height: 24,
+                      width: 26,
+                      height: 26,
                       child: Container(
                         decoration: BoxDecoration(
                           color: AppColors.primaryDark,
@@ -137,7 +388,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                             '${i + 1}',
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 10,
+                              fontSize: 11,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -145,7 +396,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                       ),
                     ),
 
-                  // Marker posisi pengguna saat ini
+                  // Marker posisi GPS pengguna
                   if (_currentGpsPos != null)
                     Marker(
                       point: _currentGpsPos!,
@@ -168,15 +419,15 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
             ],
           ),
 
-          // 2. Info Card Luas Sawah & Batas Kuota Subsidi
+          // 2. Info Card Luas Sawah & Tombol Kalkulator Pupuk
           Positioned(
             top: 12,
             left: 12,
             right: 12,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.95),
+                color: Colors.white.withOpacity(0.96),
                 borderRadius: BorderRadius.circular(16),
                 boxShadow: const [
                   BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 3)),
@@ -204,37 +455,23 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                       ],
                     ),
                   ),
-                  if (survey.liveLuasHa > 2.0)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.accentAmberBg,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.accentAmber),
-                      ),
-                      child: const Text(
-                        '> 2 Ha Kuota',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.accentAmber,
+                  if (survey.points.length >= 3)
+                    InkWell(
+                      onTap: () => _showFertilizerCalculator(survey.liveLuasHa),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySurface,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppColors.primaryBorder),
                         ),
-                      ),
-                    )
-                  else if (survey.points.length >= 3)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.primarySurface,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.primary),
-                      ),
-                      child: const Text(
-                        '✓ Wajar Subsidi',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primaryDark,
+                        child: const Row(
+                          children: [
+                            Icon(Icons.calculate_outlined, size: 16, color: AppColors.primaryDark),
+                            SizedBox(width: 4),
+                            Text('Dosis Pupuk', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primaryDark)),
+                          ],
                         ),
                       ),
                     ),
@@ -243,7 +480,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
             ),
           ),
 
-          // 3. Tombol Aksi Bawah (Rekam Patok, Undo, Simpan dengan Batas Sempadan)
+          // 3. Tombol Aksi Bawah (Undo, Rekam GPS, Simpan Petak, Reset Cepat)
           Positioned(
             bottom: 16,
             left: 16,
@@ -251,27 +488,48 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
             child: Column(
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
+                    // Tombol Reset Poligon Cepat
                     if (survey.points.isNotEmpty)
-                      FloatingActionButton.small(
-                        heroTag: 'undo',
+                      FloatingActionButton.extended(
+                        heroTag: 'clear_all',
                         backgroundColor: Colors.white,
                         foregroundColor: AppColors.danger,
-                        onPressed: () => surveyNotifier.undoLastPoint(),
-                        child: const Icon(Icons.undo),
-                      ),
-                    const SizedBox(width: 8),
-                    FloatingActionButton.small(
-                      heroTag: 'gps_add',
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      onPressed: () {
-                        if (_currentGpsPos != null) {
-                          surveyNotifier.addPoint(_currentGpsPos!);
-                        }
-                      },
-                      child: const Icon(Icons.add_location_alt),
+                        onPressed: () => _confirmResetSurvey(surveyNotifier),
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        label: const Text('Reset', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                      )
+                    else
+                      const SizedBox(),
+
+                    Row(
+                      children: [
+                        if (survey.points.isNotEmpty)
+                          FloatingActionButton.small(
+                            heroTag: 'undo',
+                            backgroundColor: Colors.white,
+                            foregroundColor: AppColors.danger,
+                            onPressed: () => surveyNotifier.undoLastPoint(),
+                            child: const Icon(Icons.undo),
+                          ),
+                        const SizedBox(width: 8),
+                        FloatingActionButton.small(
+                          heroTag: 'gps_add',
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          onPressed: () {
+                            if (_currentGpsPos != null) {
+                              surveyNotifier.addPoint(_currentGpsPos!);
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Menunggu sinyal GPS lokasi...')),
+                              );
+                            }
+                          },
+                          child: const Icon(Icons.add_location_alt),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -306,6 +564,13 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
   }
 
   void _showSaveBottomSheet(BuildContext context, SurveyState survey) {
+    final TextEditingController namaLahanController = TextEditingController(text: 'Sawah Blok Krajan');
+    final TextEditingController utaraController = TextEditingController(text: 'Sawah Bpk. Tono');
+    final TextEditingController timurController = TextEditingController(text: 'Jalan Usaha Tani');
+    final TextEditingController selatanController = TextEditingController(text: 'Sawah Bpk. Samsi');
+    final TextEditingController baratController = TextEditingController(text: 'Saluran Irigasi');
+    String selectedKomoditas = 'Padi Inpari 32';
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -335,8 +600,9 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
               ),
               const Divider(height: 24),
 
-              const TextField(
-                decoration: InputDecoration(
+              TextField(
+                controller: namaLahanController,
+                decoration: const InputDecoration(
                   labelText: 'Nama Petak / Blok Hamparan *',
                   hintText: 'Misal: Sawah Blok Glundengan Kidul',
                   border: OutlineInputBorder(),
@@ -344,30 +610,44 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
               ),
               const SizedBox(height: 12),
 
+              DropdownButtonFormField<String>(
+                value: selectedKomoditas,
+                decoration: const InputDecoration(
+                  labelText: 'Komoditas Tanaman',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: ['Padi Inpari 32', 'Padi Ciherang', 'Jagung Hibrida', 'Kedelai Lokal', 'Tebu']
+                    .map((k) => DropdownMenuItem(value: k, child: Text(k, style: const TextStyle(fontSize: 13))))
+                    .toList(),
+                onChanged: (v) => selectedKomoditas = v ?? selectedKomoditas,
+              ),
+              const SizedBox(height: 12),
+
               const Text(
-                'Batas Sempadan Fisik Lahan (Surat Ukur / Sertifikat):',
+                'Batas Sempadan Fisik Lahan (Surat Ukur / Pipil):',
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMain),
               ),
               const SizedBox(height: 8),
 
               Row(
-                children: const [
+                children: [
                   Expanded(
                     child: TextField(
-                      decoration: InputDecoration(
+                      controller: utaraController,
+                      decoration: const InputDecoration(
                         labelText: 'Batas Utara',
-                        hintText: 'Sawah Bpk. Tono',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
                   ),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
-                      decoration: InputDecoration(
+                      controller: timurController,
+                      decoration: const InputDecoration(
                         labelText: 'Batas Timur',
-                        hintText: 'Jalan Usaha Tani',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -377,23 +657,23 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
               ),
               const SizedBox(height: 8),
               Row(
-                children: const [
+                children: [
                   Expanded(
                     child: TextField(
-                      decoration: InputDecoration(
+                      controller: selatanController,
+                      decoration: const InputDecoration(
                         labelText: 'Batas Selatan',
-                        hintText: 'Sawah Bpk. Samsi',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
                   ),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
-                      decoration: InputDecoration(
+                      controller: baratController,
+                      decoration: const InputDecoration(
                         labelText: 'Batas Barat',
-                        hintText: 'Saluran Irigasi',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -412,18 +692,42 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Petak sawah & batas sempadan berhasil disimpan!'),
-                        backgroundColor: AppColors.primary,
-                      ),
-                    );
-                    ref.read(surveyProvider.notifier).resetSurvey();
+                  onPressed: () async {
+                    final coords = survey.points.map((p) => [p.latitude, p.longitude]).toList();
+                    final db = await AppDatabase.instance.database;
+
+                    // Simpan ke antrean survei offline SQLite
+                    await db.insert('offline_surveys', {
+                      'id': 'srv-${DateTime.now().millisecondsSinceEpoch}',
+                      'nama_lahan': namaLahanController.text,
+                      'petani_id': 'petani-supriyanto',
+                      'petani_nama': 'SUPRIYANTO',
+                      'poktan_nama': 'Poktan Sri Mulyo',
+                      'komoditas': selectedKomoditas,
+                      'coordinates_json': jsonEncode(coords),
+                      'luas_ha': survey.liveLuasHa,
+                      'luas_m2': survey.liveLuasM2,
+                      'batas_utara': utaraController.text,
+                      'batas_selatan': selatanController.text,
+                      'batas_timur': timurController.text,
+                      'batas_barat': baratController.text,
+                      'sync_status': 'PENDING',
+                      'recorded_at': DateTime.now().toIso8601String(),
+                    });
+
+                    if (context.mounted) {
+                      Navigator.pop(ctx);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Petak sawah berhasil disimpan di database offline! Siap disinkronkan ke server.'),
+                          backgroundColor: AppColors.primary,
+                        ),
+                      );
+                      ref.read(surveyProvider.notifier).resetSurvey();
+                    }
                   },
                   icon: const Icon(Icons.cloud_upload),
-                  label: const Text('Simpan ke Database GIS BPP Lembeyan'),
+                  label: const Text('Simpan Petak Sawah ke SQLite & Antrean'),
                 ),
               ),
             ],

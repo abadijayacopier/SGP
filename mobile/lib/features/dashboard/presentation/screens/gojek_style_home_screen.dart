@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/sync_service.dart';
+import '../../../../core/services/auth_session_service.dart';
 import '../../../gis_mapping/presentation/screens/field_map_screen.dart';
 import '../../../pupuk/presentation/screens/kartu_tani_screen.dart';
 import '../../../pupuk/presentation/screens/riwayat_tebus_screen.dart';
 import '../../../petani/presentation/screens/petani_list_screen.dart';
 import '../../../jadwal_tanam/presentation/screens/jadwal_tanam_screen.dart';
 import '../../../sync/presentation/screens/sync_screen.dart';
+import '../../../hama_opt/presentation/screens/lapor_hama_screen.dart';
+import '../../../harga_pasar/presentation/screens/harga_komoditas_screen.dart';
+import '../../../auth/presentation/screens/unified_login_screen.dart';
 
 /// Halaman Beranda Modern dengan Desain Super-App ala Gojek
-/// Disesuaikan untuk Kebutuhan Pertanian BPP Kecamatan Lembeyan
+/// Disesuaikan untuk Kebutuhan Pertanian BPP Kecamatan Lembeyan & Multi-Role
 class GojekStyleHomeScreen extends StatefulWidget {
   const GojekStyleHomeScreen({super.key});
 
@@ -34,6 +39,144 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
     }
   }
 
+  Future<void> _openWhatsAppPengembang() async {
+    final uri = Uri.parse('https://wa.me/6285655620979?text=Halo%20Pak%20Supriyanto,%20saya%20pengguna%20aplikasi%20GIS%20Pertanian%20Lembeyan');
+    try {
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _callPengembang() async {
+    final uri = Uri.parse('tel:085655620979');
+    try {
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri);
+      }
+    } catch (_) {}
+  }
+
+  void _showProfileOrLogin() {
+    final user = AuthSessionService.instance.currentUser;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: AppColors.primarySurface,
+                  radius: 26,
+                  child: Icon(
+                    user != null ? Icons.person : Icons.person_outline,
+                    color: AppColors.primaryDark,
+                    size: 30,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user != null ? user.name : 'Tamu (Belum Login)',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textMain),
+                      ),
+                      Text(
+                        user != null ? user.roleLabel : 'Masuk untuk akses penuh profil & Kartu Tani',
+                        style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                      ),
+                      if (user?.nik != null)
+                        Text(
+                          'NIK: ${user!.nik}',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primaryDark),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 24),
+
+            // Card Pengembang Aplikasi
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.primarySurface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.primaryBorder),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.code, color: AppColors.primary, size: 22),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Pengembang Aplikasi:', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                        Text('Supriyanto (085655620979)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primaryDark)),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _openWhatsAppPengembang,
+                    icon: const Icon(Icons.chat, color: Color(0xFF25D366), size: 20),
+                    tooltip: 'WhatsApp Pengembang',
+                  ),
+                  IconButton(
+                    onPressed: _callPengembang,
+                    icon: const Icon(Icons.phone, color: AppColors.primary, size: 20),
+                    tooltip: 'Telepon Pengembang',
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            if (user != null) ...[
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.logout, color: AppColors.danger),
+                title: const Text('Keluar / Ganti Akun', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold)),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await AuthSessionService.instance.logout();
+                  if (context.mounted) {
+                    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const UnifiedLoginScreen()));
+                  }
+                },
+              ),
+            ] else ...[
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const UnifiedLoginScreen()));
+                  },
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                  icon: const Icon(Icons.login),
+                  label: const Text('Login Petani / Petugas Sekarang', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showBppHelpDialog() {
     showDialog(
       context: context,
@@ -43,31 +186,46 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
           children: [
             Icon(Icons.support_agent, color: AppColors.primary),
             SizedBox(width: 8),
-            Text('Pusat Bantuan BPP', style: TextStyle(fontSize: 16)),
+            Text('Pusat Bantuan BPP', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           ],
         ),
-        content: const Column(
+        content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            const Text(
               'Balai Penyuluhan Pertanian (BPP) Kecamatan Lembeyan',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
             ),
-            SizedBox(height: 6),
-            Text('Kabupaten Magetan, Jawa Timur', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-            Divider(height: 20),
-            Text('• Layanan Verifikasi e-RDKK & Kartu Tani', style: TextStyle(fontSize: 12)),
-            Text('• Pendampingan PPL Lapangan Pemetaan Lahan', style: TextStyle(fontSize: 12)),
-            Text('• Konsultasi Dosis Pemupukan Berimbang', style: TextStyle(fontSize: 12)),
-            SizedBox(height: 12),
-            Text('Jam Operasional: Senin - Jumat (07.30 - 15.30 WIB)', style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
+            const SizedBox(height: 4),
+            const Text('Kabupaten Magetan, Jawa Timur', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            const Divider(height: 16),
+            const Text('• Verifikasi e-RDKK & Cetak Kartu Tani', style: TextStyle(fontSize: 12)),
+            const Text('• Pendampingan PPL Pemetaan Batas Sawah', style: TextStyle(fontSize: 12)),
+            const Text('• Penanganan Serangan Hama Wereng & OPT', style: TextStyle(fontSize: 12)),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.primarySurface,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.contact_phone, color: AppColors.primary, size: 18),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Kontak Pengembang: Supriyanto (085655620979)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Tutup'),
+            child: const Text('Tutup', style: TextStyle(color: AppColors.primary)),
           ),
         ],
       ),
@@ -76,6 +234,8 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final user = AuthSessionService.instance.currentUser;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6F8),
       body: SafeArea(
@@ -84,7 +244,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // 1. TOP BAR & SEARCH BAR ALA GOJEK
-              _buildTopSearchBar(),
+              _buildTopSearchBar(user),
 
               // Banner Notifikasi Pending Sync (jika ada survei sawah offline)
               if (_pendingSurveys > 0)
@@ -122,23 +282,67 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
 
               const SizedBox(height: 14),
 
-              // 2. KARTU KUOTA PUPUK SUBSIDI (ALA GOPAY WALLET CARD)
-              _buildGopayStyleQuotaCard(),
+              // 2. KARTU KUOTA PUPUK SUBSIDI & KARTU TANI (ALA GOPAY WALLET CARD)
+              _buildGopayStyleQuotaCard(user),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
               // 3. GRID 8 MENU LAYANAN UTAMA
               _buildGojekServiceGrid(),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
 
               // 4. KARTU AKSES CEPAT PEMETAAN SAWAH (HERO BANNER)
               _buildGisHeroBanner(),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
               // 5. BANNER INFO MUSIM TANAM & JADWAL PEMUPUKAN
               _buildMusimTanamInfoSection(),
+
+              const SizedBox(height: 16),
+
+              // 6. CARD PENGEMBANG SUPRIYANTO DI BAGIAN BAWAH
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.primaryBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(color: AppColors.primarySurface, shape: BoxShape.circle),
+                        child: const Icon(Icons.verified_user, color: AppColors.primary, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Pengembang Aplikasi GIS Lembeyan', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                            Text('Supriyanto • 085655620979', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _openWhatsAppPengembang,
+                        icon: const Icon(Icons.chat, color: Color(0xFF25D366), size: 22),
+                        tooltip: 'WhatsApp Pengembang',
+                      ),
+                      IconButton(
+                        onPressed: _callPengembang,
+                        icon: const Icon(Icons.phone, color: AppColors.primary, size: 22),
+                        tooltip: 'Telepon Pengembang',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
 
               const SizedBox(height: 24),
             ],
@@ -146,13 +350,13 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
         ),
       ),
 
-      // 6. BOTTOM NAVIGATION BAR
+      // BOTTOM NAVIGATION BAR
       bottomNavigationBar: _buildGojekBottomNav(),
     );
   }
 
   // Widget 1: Top Bar & Search Bar Input
-  Widget _buildTopSearchBar() {
+  Widget _buildTopSearchBar(AuthUser? user) {
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
@@ -160,33 +364,44 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
         children: [
           Row(
             children: [
-              // Logo Tunas Pertanian Lembeyan
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: AppColors.primarySurface,
-                  borderRadius: BorderRadius.circular(12),
+              // Avatar Profil / Login
+              InkWell(
+                onTap: _showProfileOrLogin,
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySurface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.primaryBorder),
+                  ),
+                  child: Icon(
+                    user != null ? Icons.person : Icons.person_outline,
+                    color: AppColors.primaryDark,
+                    size: 24,
+                  ),
                 ),
-                child: const Icon(Icons.eco, color: AppColors.primary, size: 22),
               ),
               const SizedBox(width: 12),
-              // Greeting & Lokasi Poktan
-              const Expanded(
+              // Greeting & Role
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'SGP Lembeyan Mobile 🌾',
-                      style: TextStyle(
+                      user != null ? 'Halo, ${user.name} 👋' : 'SGP Lembeyan Mobile 🌾',
+                      style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textMain,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      'Kecamatan Lembeyan • Magetan',
-                      style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+                      user != null ? user.roleLabel : 'Kecamatan Lembeyan • Magetan',
+                      style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                     ),
                   ],
                 ),
@@ -227,27 +442,14 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
-              child: Row(
+              child: const Row(
                 children: [
-                  const Icon(Icons.search, color: AppColors.textMuted, size: 20),
-                  const SizedBox(width: 8),
-                  const Expanded(
+                  Icon(Icons.search, color: AppColors.textMuted, size: 20),
+                  SizedBox(width: 8),
+                  Expanded(
                     child: Text(
                       'Cari NIK, nama petani, atau blok sawah...',
                       style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-                    ),
-                  ),
-                  InkWell(
-                    onTap: () {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const KartuTaniScreen()));
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: const BoxDecoration(
-                        color: AppColors.primarySurface,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.qr_code_scanner, color: AppColors.primary, size: 16),
                     ),
                   ),
                 ],
@@ -259,92 +461,116 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
     );
   }
 
-  // Widget 2: Kartu Kuota Pupuk Subsidi ala GoPay Card
-  Widget _buildGopayStyleQuotaCard() {
+  // Widget 2: Kartu Alokasi Kuota Pupuk & Kartu Tani
+  Widget _buildGopayStyleQuotaCard(AuthUser? user) {
+    final bool isPetani = user?.role == UserRole.petani;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Container(
         decoration: BoxDecoration(
-          color: const Color(0xFF064E3B), // Deep Forest Green
+          color: Colors.white,
           borderRadius: BorderRadius.circular(20),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x2A064E3B),
-              blurRadius: 14,
-              offset: Offset(0, 6),
+              color: Color(0x0F000000),
+              blurRadius: 10,
+              offset: Offset(0, 4),
             ),
           ],
         ),
         child: Column(
           children: [
-            // Baris Atas: Sisa Kuota e-RDKK
             Padding(
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF047857), Color(0xFF059669)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(Icons.credit_card, color: Colors.white, size: 24),
+                  ),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            const Text(
-                              'e-RDKK Pupuk Subsidi',
-                              style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                            Text(
+                              isPetani ? 'KARTU TANI • ${user?.name}' : 'KUOTA e-RDKK 2026',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textMain,
+                              ),
                             ),
                             const SizedBox(width: 6),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: AppColors.accentYellow.withAlpha(50),
-                                borderRadius: BorderRadius.circular(4),
+                                color: AppColors.primarySurface,
+                                borderRadius: BorderRadius.circular(8),
                               ),
                               child: const Text(
-                                'MT 2026',
-                                style: TextStyle(color: AppColors.accentYellow, fontSize: 9, fontWeight: FontWeight.bold),
+                                'AKTIF',
+                                style: TextStyle(color: AppColors.primaryDark, fontSize: 9, fontWeight: FontWeight.bold),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Urea: 350 kg • NPK: 250 kg',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
                         const SizedBox(height: 2),
-                        const Text(
-                          'Sisa Kuota Siap Tebus di Kios Resmi',
-                          style: TextStyle(color: Colors.white60, fontSize: 10),
+                        Text(
+                          isPetani
+                              ? 'Poktan: ${user?.poktanName ?? "Sri Mulyo"} • Desa ${user?.desa ?? "Kediren"}'
+                              : 'Alokasi Pupuk Bersubsidi BPP Lembeyan',
+                          style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                         ),
                       ],
                     ),
                   ),
-                  ElevatedButton(
-                    onPressed: () {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const RiwayatTebusScreen()));
+                  InkWell(
+                    onTap: () {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const KartuTaniScreen()));
                     },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.accentYellow,
-                      foregroundColor: const Color(0xFF064E3B),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      minimumSize: Size.zero,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      elevation: 0,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySurface,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text('Detail', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primaryDark)),
                     ),
-                    child: const Text('Detail Kuota', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                   ),
                 ],
               ),
             ),
 
-            // Baris Bawah: 4 Tombol Aksi Cepat
+            // Kuota Ringkasan 3 Pupuk
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  _buildQuotaItem('Urea', isPetani ? '67 kg' : '9.200 kg', AppColors.primary),
+                  _buildQuotaItem('NPK', isPetani ? '50 kg' : '7.400 kg', AppColors.accentAmber),
+                  _buildQuotaItem('Organik', isPetani ? '102 kg' : '3.100 kg', AppColors.accentBlue),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // Quick Actions Bar
             Container(
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
               decoration: const BoxDecoration(
                 color: Color(0xFF047857),
                 borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
@@ -355,36 +581,41 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                   _buildGopayActionButton(
                     icon: Icons.qr_code,
                     label: 'Scan Kartu',
-                    onTap: () {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const KartuTaniScreen()));
-                    },
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const KartuTaniScreen())),
                   ),
                   _buildGopayActionButton(
                     icon: Icons.receipt_long,
                     label: 'Riwayat Tebus',
-                    onTap: () {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const RiwayatTebusScreen()));
-                    },
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RiwayatTebusScreen())),
                   ),
                   _buildGopayActionButton(
                     icon: Icons.map,
-                    label: 'Petak Sawah',
-                    onTap: () {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const FieldMapScreen()));
-                    },
+                    label: 'Ukur Sawah',
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FieldMapScreen())).then((_) => _loadPendingSurveys()),
                   ),
                   _buildGopayActionButton(
                     icon: Icons.calendar_month,
                     label: 'Jadwal Tanam',
-                    onTap: () {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const JadwalTanamScreen()));
-                    },
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const JadwalTanamScreen())),
                   ),
                 ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildQuotaItem(String label, String value, Color color) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+          const SizedBox(height: 2),
+          Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
+        ],
       ),
     );
   }
@@ -413,7 +644,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
     );
   }
 
-  // Widget 3: Grid 8 Layanan Utama
+  // Widget 3: Grid 8 Layanan Utama (Lengkap & Terhubung)
   Widget _buildGojekServiceGrid() {
     final services = [
       {'title': 'Peta Sawah', 'icon': Icons.map_outlined, 'color': AppColors.primary, 'screen': const FieldMapScreen()},
@@ -421,9 +652,9 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
       {'title': 'Tebus Pupuk', 'icon': Icons.storefront_outlined, 'color': AppColors.accentAmber, 'screen': const RiwayatTebusScreen()},
       {'title': 'Jadwal Tanam', 'icon': Icons.event_note_outlined, 'color': AppColors.accentBlue, 'screen': const JadwalTanamScreen()},
       {'title': 'Daftar Petani', 'icon': Icons.groups_outlined, 'color': const Color(0xFF0D9488), 'screen': const PetaniListScreen()},
-      {'title': 'Poktan Desa', 'icon': Icons.domain_outlined, 'color': const Color(0xFF0284C7), 'screen': const PetaniListScreen()},
+      {'title': 'Lapor Hama', 'icon': Icons.bug_report_outlined, 'color': const Color(0xFFE11D48), 'screen': const LaporHamaScreen()},
+      {'title': 'Harga Pasar', 'icon': Icons.trending_up, 'color': const Color(0xFF16A34A), 'screen': const HargaKomoditasScreen()},
       {'title': 'Sinkron Data', 'icon': Icons.sync_outlined, 'color': const Color(0xFF475569), 'screen': const SyncScreen()},
-      {'title': 'Bantuan BPP', 'icon': Icons.support_agent_outlined, 'color': const Color(0xFFEA580C), 'action': 'help'},
     ];
 
     return Padding(
@@ -453,13 +684,10 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
             final icon = item['icon'] as IconData;
             final title = item['title'] as String;
             final screen = item['screen'] as Widget?;
-            final action = item['action'] as String?;
 
             return InkWell(
               onTap: () {
-                if (action == 'help') {
-                  _showBppHelpDialog();
-                } else if (screen != null) {
+                if (screen != null) {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => screen)).then((_) => _loadPendingSurveys());
                 }
               },
@@ -471,7 +699,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                     width: 48,
                     height: 48,
                     decoration: BoxDecoration(
-                      color: color.withAlpha(30),
+                      color: color.withAlpha(25),
                       shape: BoxShape.circle,
                     ),
                     child: Icon(icon, color: color, size: 24),
@@ -525,39 +753,30 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(6),
+                        color: Colors.white.withAlpha(50),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                       child: const Text(
-                        '🛰️ SATELIT ESRI REAL-TIME',
+                        '🛰️ Satelit Resolusi Tinggi',
                         style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
                       ),
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Mulai Ukur Petak Sawah',
-                      style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                      'Ukur Poligon Sawah & Reset Patok',
+                      style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      'Perekaman titik patok akurasi GPS satelit dan simpan offline tanpa sinyal.',
+                      'Rekam batas sempadan, kalkulator dosis pupuk otomatis & sinkron ke web.',
                       style: TextStyle(color: Colors.white70, fontSize: 11),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Container(
-                width: 52,
-                height: 52,
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.navigation, color: AppColors.primary, size: 28),
-              ),
+              const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 18),
             ],
           ),
         ),
@@ -565,57 +784,44 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
     );
   }
 
-  // Widget 5: Musim Tanam Info
+  // Widget 5: Info Musim Tanam
   Widget _buildMusimTanamInfoSection() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Kalender Tanam & Rekomendasi BPP',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textMain),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Row(
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.accentAmberBg,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.wb_sunny, color: AppColors.accentAmber, size: 24),
+                const Icon(Icons.calendar_today, color: AppColors.primary, size: 18),
+                const SizedBox(width: 8),
+                const Text(
+                  'Kalender Pola Tanam Lembeyan',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textMain),
                 ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Pola Tanam MT 1 Walikan',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textMain),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'Oktober - Januari: Padi Sawah Inpari 32 dengan rekomendasi pemupukan berimbang.',
-                        style: TextStyle(fontSize: 11, color: AppColors.textMuted),
-                      ),
-                    ],
-                  ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const JadwalTanamScreen()));
+                  },
+                  child: const Text('Lihat Semua', style: TextStyle(fontSize: 11, color: AppColors.primary)),
                 ),
-                const Icon(Icons.chevron_right, color: AppColors.textMuted),
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: 6),
+            const Text(
+              '• MT 1 (Walikan): Komoditas Utama Padi Sawah\n• MT 2 (Kemarau I): Padi / Palawija Jagung Pipil\n• MT 3 (Kemarau II / Rendeng): Palawija Tahan Kering',
+              style: TextStyle(fontSize: 11, color: AppColors.textMuted, height: 1.5),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -625,38 +831,31 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
-        boxShadow: [
-          BoxShadow(color: Color(0x0D000000), blurRadius: 10, offset: Offset(0, -3)),
-        ],
+        border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
       ),
       child: BottomNavigationBar(
         currentIndex: _currentNavIndex,
-        onTap: (index) async {
+        onTap: (index) {
           setState(() => _currentNavIndex = index);
           if (index == 1) {
-            await Navigator.push(context, MaterialPageRoute(builder: (_) => const FieldMapScreen()));
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const FieldMapScreen())).then((_) => _loadPendingSurveys());
           } else if (index == 2) {
-            await Navigator.push(context, MaterialPageRoute(builder: (_) => const KartuTaniScreen()));
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const KartuTaniScreen()));
           } else if (index == 3) {
-            await Navigator.push(context, MaterialPageRoute(builder: (_) => const RiwayatTebusScreen()));
-          } else if (index == 4) {
-            await Navigator.push(context, MaterialPageRoute(builder: (_) => const SyncScreen()));
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const SyncScreen())).then((_) => _loadPendingSurveys());
           }
-          _loadPendingSurveys();
         },
         type: BottomNavigationBarType.fixed,
         backgroundColor: Colors.white,
-        selectedItemColor: AppColors.primary,
+        selectedItemColor: AppColors.primaryDark,
         unselectedItemColor: AppColors.textMuted,
-        selectedFontSize: 11,
-        unselectedFontSize: 11,
-        selectedLabelStyle: const TextStyle(fontWeight: FontWeight.bold),
+        selectedLabelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+        unselectedLabelStyle: const TextStyle(fontSize: 11),
         items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home_filled), label: 'Beranda'),
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Beranda'),
           BottomNavigationBarItem(icon: Icon(Icons.map_outlined), label: 'Peta GIS'),
-          BottomNavigationBarItem(icon: Icon(Icons.badge_outlined), label: 'Kartu Tani'),
-          BottomNavigationBarItem(icon: Icon(Icons.receipt_long_outlined), label: 'Transaksi'),
-          BottomNavigationBarItem(icon: Icon(Icons.cloud_sync_outlined), label: 'Sinkron'),
+          BottomNavigationBarItem(icon: Icon(Icons.credit_card), label: 'Kartu Tani'),
+          BottomNavigationBarItem(icon: Icon(Icons.sync), label: 'Sinkron'),
         ],
       ),
     );
