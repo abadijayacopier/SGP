@@ -10,7 +10,7 @@ class JadwalTanamScreen extends StatelessWidget {
       {
         'musim': 'MT 1 (Walikan)',
         'periode': 'Oktober - Januari',
-        'komoditas': 'Padi Sawah (Inpari 32 / Ciherang)',
+        'komoditas': 'Padi Sawah',
         'dosis': 'Urea: 200-250 kg/Ha, NPK: 300-350 kg/Ha',
         'status': 'SEDANG BERJALAN',
         'warna': const Color(0xFF047857),
@@ -19,7 +19,7 @@ class JadwalTanamScreen extends StatelessWidget {
       {
         'musim': 'MT 2 (Kemarau / Gadu)',
         'periode': 'Februari - Mei',
-        'komoditas': 'Jagung Hibrida / Kedelai / Palawija',
+        'komoditas': 'Jagung / Palawija',
         'dosis': 'Urea: 300 kg/Ha, NPK: 200 kg/Ha',
         'status': 'MENDATANG',
         'warna': AppColors.accentAmber,

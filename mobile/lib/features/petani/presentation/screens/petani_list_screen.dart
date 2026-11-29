@@ -248,7 +248,7 @@ class _PetaniListScreenState extends State<PetaniListScreen> {
                       Navigator.pop(ctx);
                       Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (_) => const KartuTaniScreen()),
+                        MaterialPageRoute(builder: (_) => KartuTaniScreen(farmerData: p)),
                       );
                     },
                     style: OutlinedButton.styleFrom(

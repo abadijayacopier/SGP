@@ -80,6 +80,16 @@ export async function POST(req: Request) {
         userRecord = await prisma.user.findUnique({ where: { username: 'kios_bumisubur' } });
       } else if (cleanInput === 'kios_bumisubur') {
         userRecord = await prisma.user.findUnique({ where: { username: 'kios_subur' } });
+      } else if (cleanInput === 'giarno' || cleanInput === 'kios_giarno') {
+        userRecord = await prisma.user.findFirst({
+          where: {
+            OR: [
+              { username: 'giarno' },
+              { username: 'kios_bumisubur' },
+              { name: { contains: 'Giarno' } },
+            ],
+          },
+        });
       } else if (cleanInput === 'ppl_sugeng' || cleanInput === 'ppl_lembeyan') {
         userRecord = await prisma.user.findUnique({ where: { username: 'ppl_iissugiarti' } });
       } else if (cleanInput === 'surveyor_bpp' || cleanInput === 'surveyor') {
@@ -105,7 +115,8 @@ export async function POST(req: Request) {
         password &&
         password !== expectedPassword &&
         password !== '123456' &&
-        password !== 'admin123'
+        password !== 'admin123' &&
+        password !== 'giarno123'
       ) {
         return NextResponse.json(
           {

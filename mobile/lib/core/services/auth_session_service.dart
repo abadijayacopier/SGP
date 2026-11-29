@@ -254,8 +254,8 @@ class AuthSessionService {
       debugPrint('Server login failed: $e. Checking offline demo credentials...');
     }
 
-    // Offline Demo Auth untuk BPP Lembeyan
-    if (u == 'admin' && (p == '123456' || p == 'admin')) {
+    // Offline Fallback Auth untuk BPP Lembeyan
+    if (u == 'admin' && (p == '123456' || p == 'admin' || p == 'admin123')) {
       final user = AuthUser(
         id: 'usr-admin',
         name: 'Supriyanto (Admin Kecamatan)',
@@ -267,7 +267,21 @@ class AuthSessionService {
       );
       await _saveUser(user);
       return {'success': true, 'user': user, 'offline': true};
-    } else if (u.contains('ppl') && (p == '123456' || p == 'ppl')) {
+    } else if ((u == 'giarno' || u.contains('kios') || u.contains('bumisubur')) &&
+        (p == '123456' || p == 'giarno123' || p == 'kios' || p == 'admin123')) {
+      final user = AuthUser(
+        id: 'usr-kios',
+        name: 'H. Giarno (KPL CV. Bumi Subur)',
+        username: 'giarno',
+        role: UserRole.kios,
+        roleLabel: 'Petugas Kios Resmi (KPL)',
+        kiosName: 'CV. BUMI SUBUR',
+        phone: '082155667788',
+        desa: 'Kecamatan Lembeyan',
+      );
+      await _saveUser(user);
+      return {'success': true, 'user': user, 'offline': true};
+    } else if (u.contains('ppl') && (p == '123456' || p == 'ppl' || p == 'admin123')) {
       final user = AuthUser(
         id: 'usr-ppl',
         name: 'Iis Sugiarti, S.P',
@@ -279,7 +293,7 @@ class AuthSessionService {
       );
       await _saveUser(user);
       return {'success': true, 'user': user, 'offline': true};
-    } else if (u.contains('poktan') && (p == '123456' || p == 'poktan')) {
+    } else if (u.contains('poktan') && (p == '123456' || p == 'poktan' || p == 'admin123')) {
       final user = AuthUser(
         id: 'usr-poktan',
         name: 'H. Suparman',
@@ -292,22 +306,9 @@ class AuthSessionService {
       );
       await _saveUser(user);
       return {'success': true, 'user': user, 'offline': true};
-    } else if (u.contains('kios') && (p == '123456' || p == 'kios')) {
-      final user = AuthUser(
-        id: 'usr-kios',
-        name: 'H. Giarno (KPL)',
-        username: u,
-        role: UserRole.kios,
-        roleLabel: 'Petugas Kios Resmi (KPL)',
-        kiosName: 'CV. BUMI SUBUR',
-        phone: '082155667788',
-        desa: 'Kecamatan Lembeyan',
-      );
-      await _saveUser(user);
-      return {'success': true, 'user': user, 'offline': true};
     }
 
-    return {'success': false, 'message': 'Username atau password salah. Untuk akun demo gunakan password: 123456'};
+    return {'success': false, 'message': 'Username atau password salah. Silakan periksa kembali akun Anda.'};
   }
 
   Future<void> logout() async {

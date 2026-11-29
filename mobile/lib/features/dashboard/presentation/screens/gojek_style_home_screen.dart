@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/sync_service.dart';
 import '../../../../core/services/auth_session_service.dart';
@@ -12,6 +11,7 @@ import '../../../sync/presentation/screens/sync_screen.dart';
 import '../../../hama_opt/presentation/screens/lapor_hama_screen.dart';
 import '../../../harga_pasar/presentation/screens/harga_komoditas_screen.dart';
 import '../../../auth/presentation/screens/unified_login_screen.dart';
+import '../../../about/presentation/screens/about_app_screen.dart';
 
 /// Halaman Beranda Modern dengan Desain Super-App ala Gojek
 /// Disesuaikan untuk Kebutuhan Pertanian BPP Kecamatan Lembeyan & Multi-Role
@@ -37,24 +37,6 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
     if (mounted) {
       setState(() => _pendingSurveys = count);
     }
-  }
-
-  Future<void> _openWhatsAppPengembang() async {
-    final uri = Uri.parse('https://wa.me/6285655620979?text=Halo%20Pak%20Supriyanto,%20saya%20pengguna%20aplikasi%20GIS%20Pertanian%20Lembeyan');
-    try {
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _callPengembang() async {
-    final uri = Uri.parse('tel:085655620979');
-    try {
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri);
-      }
-    } catch (_) {}
   }
 
   void _showProfileOrLogin() {
@@ -106,39 +88,20 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
             ),
             const Divider(height: 24),
 
-            // Card Pengembang Aplikasi
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.primarySurface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.primaryBorder),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: AppColors.primarySurface, borderRadius: BorderRadius.circular(10)),
+                child: const Icon(Icons.info_outline, color: AppColors.primary, size: 22),
               ),
-              child: Row(
-                children: [
-                  const Icon(Icons.code, color: AppColors.primary, size: 22),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Pengembang Aplikasi:', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                        Text('Supriyanto (085655620979)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primaryDark)),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: _openWhatsAppPengembang,
-                    icon: const Icon(Icons.chat, color: Color(0xFF25D366), size: 20),
-                    tooltip: 'WhatsApp Pengembang',
-                  ),
-                  IconButton(
-                    onPressed: _callPengembang,
-                    icon: const Icon(Icons.phone, color: AppColors.primary, size: 20),
-                    tooltip: 'Telepon Pengembang',
-                  ),
-                ],
-              ),
+              title: const Text('Tentang Aplikasi & Kontak Pengembang', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              subtitle: const Text('Supriyanto • 085655620979 • BPP Lembeyan', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.textMuted),
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen()));
+              },
             ),
 
             const SizedBox(height: 16),
@@ -300,51 +263,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
               // 5. BANNER INFO MUSIM TANAM & JADWAL PEMUPUKAN
               _buildMusimTanamInfoSection(),
 
-              const SizedBox(height: 16),
-
-              // 6. CARD PENGEMBANG SUPRIYANTO DI BAGIAN BAWAH
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.primaryBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(color: AppColors.primarySurface, shape: BoxShape.circle),
-                        child: const Icon(Icons.verified_user, color: AppColors.primary, size: 22),
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Pengembang Aplikasi GIS Lembeyan', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                            Text('Supriyanto • 085655620979', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _openWhatsAppPengembang,
-                        icon: const Icon(Icons.chat, color: Color(0xFF25D366), size: 22),
-                        tooltip: 'WhatsApp Pengembang',
-                      ),
-                      IconButton(
-                        onPressed: _callPengembang,
-                        icon: const Icon(Icons.phone, color: AppColors.primary, size: 22),
-                        tooltip: 'Telepon Pengembang',
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
             ],
           ),
         ),
@@ -417,6 +336,14 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                 onPressed: () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => const SyncScreen()));
                   _loadPendingSurveys();
+                },
+              ),
+              // Tombol Tentang Aplikasi
+              IconButton(
+                icon: const Icon(Icons.info_outline, color: AppColors.textMain),
+                tooltip: 'Tentang Aplikasi',
+                onPressed: () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen()));
                 },
               ),
               // Tombol Bantuan
@@ -539,7 +466,18 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                   ),
                   InkWell(
                     onTap: () {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const KartuTaniScreen()));
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => KartuTaniScreen(
+                            initialNik: user?.nik,
+                            initialName: user?.name,
+                            initialPoktan: user?.poktanName,
+                            initialDesa: user?.desa,
+                            initialLuasHa: user?.totalLuasLahan,
+                          ),
+                        ),
+                      );
                     },
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
@@ -560,9 +498,21 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
-                  _buildQuotaItem('Urea', isPetani ? '67 kg' : '9.200 kg', AppColors.primary),
-                  _buildQuotaItem('NPK', isPetani ? '50 kg' : '7.400 kg', AppColors.accentAmber),
-                  _buildQuotaItem('Organik', isPetani ? '102 kg' : '3.100 kg', AppColors.accentBlue),
+                  _buildQuotaItem(
+                    'Urea',
+                    isPetani ? '${((user?.totalLuasLahan ?? 1.25) * 150).round()} kg' : '9.200 kg',
+                    AppColors.primary,
+                  ),
+                  _buildQuotaItem(
+                    'NPK',
+                    isPetani ? '${((user?.totalLuasLahan ?? 1.25) * 120).round()} kg' : '7.400 kg',
+                    AppColors.accentAmber,
+                  ),
+                  _buildQuotaItem(
+                    'Organik',
+                    isPetani ? '${((user?.totalLuasLahan ?? 1.25) * 200).round()} kg' : '3.100 kg',
+                    AppColors.accentBlue,
+                  ),
                 ],
               ),
             ),
@@ -581,7 +531,18 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                   _buildGopayActionButton(
                     icon: Icons.qr_code,
                     label: 'Scan Kartu',
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const KartuTaniScreen())),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => KartuTaniScreen(
+                          initialNik: user?.nik,
+                          initialName: user?.name,
+                          initialPoktan: user?.poktanName,
+                          initialDesa: user?.desa,
+                          initialLuasHa: user?.totalLuasLahan,
+                        ),
+                      ),
+                    ),
                   ),
                   _buildGopayActionButton(
                     icon: Icons.receipt_long,

@@ -163,7 +163,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
             ),
             const Divider(height: 24),
 
-            _buildCalcRow('🌾 Kebutuhan Benih Padi', '${benih.toStringAsFixed(1)} kg', 'Varietas Inpari / Ciherang'),
+            _buildCalcRow('🌾 Kebutuhan Benih', '${benih.toStringAsFixed(1)} kg', 'Standar Rekomendasi MT Lembeyan'),
             _buildCalcRow('🌿 Pupuk Urea (Subsidi)', '${urea.toStringAsFixed(0)} kg', 'Aplikasi 2 tahap (fase vegetatif)'),
             _buildCalcRow('🌾 Pupuk NPK Phonska', '${npk.toStringAsFixed(0)} kg', 'Formula 15-10-12'),
             _buildCalcRow('🍂 Pupuk Organik / Kompos', '${organik.toStringAsFixed(0)} kg', 'Sebagai pembenah struktur tanah sawah'),
@@ -569,7 +569,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
     final TextEditingController timurController = TextEditingController(text: 'Jalan Usaha Tani');
     final TextEditingController selatanController = TextEditingController(text: 'Sawah Bpk. Samsi');
     final TextEditingController baratController = TextEditingController(text: 'Saluran Irigasi');
-    String selectedKomoditas = 'Padi Inpari 32';
+    String selectedKomoditas = 'Padi';
 
     showModalBottomSheet(
       context: context,
@@ -617,7 +617,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
-                items: ['Padi Inpari 32', 'Padi Ciherang', 'Jagung Hibrida', 'Kedelai Lokal', 'Tebu']
+                items: ['Padi', 'Jagung', 'Tebu', 'Kedelai', 'Bawang Merah', 'Tembakau', 'Hortikultura']
                     .map((k) => DropdownMenuItem(value: k, child: Text(k, style: const TextStyle(fontSize: 13))))
                     .toList(),
                 onChanged: (v) => selectedKomoditas = v ?? selectedKomoditas,
