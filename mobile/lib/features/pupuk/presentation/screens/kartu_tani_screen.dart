@@ -564,7 +564,7 @@ class _KartuTaniScreenState extends State<KartuTaniScreen> {
                           ],
                         ),
                         child: QrImageView(
-                          data: 'https://sgp-lembeyan.magetan.go.id/cek-kuota?q=$_nik',
+                          data: 'https://bpplembeyan.vercel.app/cek-kuota?q=$_nik',
                           version: QrVersions.auto,
                           size: 72.0,
                         ),

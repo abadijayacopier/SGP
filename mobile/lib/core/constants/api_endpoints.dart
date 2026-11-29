@@ -1,7 +1,6 @@
 class ApiEndpoints {
-  // Ganti IP ini dengan IP LAN laptop/server saat running di smartphone fisik
-  // Untuk Android Emulator gunakan: http://10.0.2.2:3000
-  static const String baseUrl = 'http://10.0.2.2:3000/api';
+  // URL Produksi Server Cloud BPP Lembeyan (Vercel & Neon PostgreSQL)
+  static const String baseUrl = 'https://bpplembeyan.vercel.app/api';
 
   // GIS & Lahan
   static const String lahan = '$baseUrl/lahan';

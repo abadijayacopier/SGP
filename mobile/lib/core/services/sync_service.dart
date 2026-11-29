@@ -116,6 +116,49 @@ class SyncService {
         await batch.commit(noResult: true);
       }
 
+      // 3. Download latest Lahan from /api/lahan into cached_lahan
+      try {
+        final lahanRes = await _api.get('/lahan');
+        if (lahanRes.statusCode == 200) {
+          final dynamic rawLahan = lahanRes.data;
+          List<dynamic> lahanItems = [];
+          if (rawLahan is List) {
+            lahanItems = rawLahan;
+          } else if (rawLahan is Map && rawLahan['data'] is List) {
+            lahanItems = rawLahan['data'];
+          }
+
+          if (lahanItems.isNotEmpty) {
+            final batchLahan = db.batch();
+            batchLahan.delete('cached_lahan');
+
+            for (final l in lahanItems) {
+              final petaniObj = l['petani'] as Map<String, dynamic>?;
+              String coordsJson = '[]';
+              if (l['coordinates'] is String) {
+                coordsJson = l['coordinates'];
+              } else if (l['coordinates'] is List) {
+                coordsJson = jsonEncode(l['coordinates']);
+              }
+
+              batchLahan.insert('cached_lahan', {
+                'id': l['id']?.toString() ?? '',
+                'kode_lahan': l['kodeLahan']?.toString() ?? '',
+                'nama_lahan': l['namaLahan']?.toString() ?? 'Lahan',
+                'petani_nama': petaniObj?['nama']?.toString() ?? l['petaniNama']?.toString() ?? 'Petani',
+                'desa': l['desa']?.toString() ?? petaniObj?['desa']?.toString() ?? 'Kediren',
+                'komoditas': l['komoditas']?.toString() ?? 'Padi',
+                'luas_ha': (l['luasHa'] as num?)?.toDouble() ?? 0.0,
+                'coordinates_json': coordsJson,
+              });
+            }
+            await batchLahan.commit(noResult: true);
+          }
+        }
+      } catch (e) {
+        debugPrint('Error syncing lahan from cloud: $e');
+      }
+
       return SyncResult(
         success: true,
         uploadedSurveys: uploaded,

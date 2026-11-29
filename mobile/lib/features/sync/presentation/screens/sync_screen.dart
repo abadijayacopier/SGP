@@ -92,7 +92,7 @@ class _SyncScreenState extends State<SyncScreen> {
               TextField(
                 controller: controller,
                 decoration: InputDecoration(
-                  hintText: 'http://192.168.1.xxx:3000/api',
+                  hintText: 'https://bpplembeyan.vercel.app/api',
                   filled: true,
                   fillColor: const Color(0xFFF1F5F9),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
@@ -105,15 +105,16 @@ class _SyncScreenState extends State<SyncScreen> {
                 spacing: 6,
                 children: [
                   ActionChip(
-                    label: const Text('Emulator', style: TextStyle(fontSize: 10)),
+                    backgroundColor: AppColors.primarySurface,
+                    label: const Text('☁️ Vercel Cloud (Resmi)', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.primaryDark)),
                     onPressed: () {
-                      setDialogState(() => controller.text = 'http://10.0.2.2:3000/api');
+                      setDialogState(() => controller.text = 'https://bpplembeyan.vercel.app/api');
                     },
                   ),
                   ActionChip(
-                    label: const Text('Localhost', style: TextStyle(fontSize: 10)),
+                    label: const Text('Localhost LAN', style: TextStyle(fontSize: 10)),
                     onPressed: () {
-                      setDialogState(() => controller.text = 'http://127.0.0.1:3000/api');
+                      setDialogState(() => controller.text = 'http://192.168.1.100:3000/api');
                     },
                   ),
                 ],

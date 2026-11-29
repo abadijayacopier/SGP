@@ -15,8 +15,10 @@ class ServerConfigService {
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_keyServerUrl);
-    if (saved != null && saved.trim().isNotEmpty) {
+    if (saved != null && saved.trim().isNotEmpty && !saved.contains('10.0.2.2')) {
       _currentBaseUrl = saved.trim();
+    } else {
+      _currentBaseUrl = ApiEndpoints.baseUrl;
     }
   }
 
