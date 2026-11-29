@@ -5,7 +5,10 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/api_endpoints.dart';
+import '../../../../core/network/api_client.dart';
 import '../../../../core/services/gps_service.dart';
+import '../../../../core/services/auth_session_service.dart';
+import '../../../../core/services/sync_service.dart';
 import '../../../../core/database/app_database.dart';
 import '../../providers/survey_provider.dart';
 
@@ -14,7 +17,7 @@ enum MapLayerType {
   openStreetMap,
 }
 
-/// Layar Peta Spasial GIS Interaktif Lembeyan dengan Multi-Layer & Reset Patok
+/// Layar Peta Spasial GIS Interaktif Lembeyan dengan Multi-Layer, Reset Patok & Real Neon Polygons
 class FieldMapScreen extends ConsumerStatefulWidget {
   const FieldMapScreen({super.key});
 
@@ -31,8 +34,8 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
   bool _showNeighborLahan = true;
   List<Map<String, dynamic>> _neighborPolygons = [];
 
-  // Titik default Kecamatan Lembeyan, Magetan
-  static const LatLng _centerLembeyan = LatLng(-7.7223, 111.3706);
+  // Titik tengah resmi Kecamatan Lembeyan, Magetan (sinkron web)
+  static const LatLng _centerLembeyan = LatLng(-7.737, 111.416);
 
   @override
   void initState() {
@@ -53,8 +56,43 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
   }
 
   Future<void> _loadNeighborLahan() async {
+    final db = await AppDatabase.instance.database;
+
+    // 1. Coba tarik poligon lahan real-time dari Neon PostgreSQL (/api/lahan)
     try {
-      final db = await AppDatabase.instance.database;
+      final res = await ApiClient.instance.get('/lahan');
+      if (res.statusCode == 200) {
+        final raw = res.data;
+        final List items = raw is List ? raw : (raw is Map && raw['data'] is List ? raw['data'] : []);
+        if (items.isNotEmpty) {
+          final batch = db.batch();
+          batch.delete('cached_lahan');
+          for (final l in items) {
+            final petaniObj = l['petani'] as Map<String, dynamic>?;
+            String coordsJson = '[]';
+            if (l['coordinates'] is String) {
+              coordsJson = l['coordinates'];
+            } else if (l['coordinates'] is List) {
+              coordsJson = jsonEncode(l['coordinates']);
+            }
+            batch.insert('cached_lahan', {
+              'id': l['id']?.toString() ?? '',
+              'kode_lahan': l['kodeLahan']?.toString() ?? '',
+              'nama_lahan': l['namaLahan']?.toString() ?? 'Lahan',
+              'petani_nama': petaniObj?['nama']?.toString() ?? l['petaniNama']?.toString() ?? 'Petani',
+              'desa': l['desa']?.toString() ?? petaniObj?['desa']?.toString() ?? 'Kediren',
+              'komoditas': l['komoditas']?.toString() ?? 'Padi',
+              'luas_ha': (l['luasHa'] as num?)?.toDouble() ?? 0.0,
+              'coordinates_json': coordsJson,
+            });
+          }
+          await batch.commit(noResult: true);
+        }
+      }
+    } catch (_) {}
+
+    // 2. Render seluruh poligon lahan tersimpan di SQLite (hasil sync Neon)
+    try {
       final rows = await db.query('cached_lahan');
       final List<Map<String, dynamic>> list = [];
       for (final r in rows) {
@@ -563,13 +601,54 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
     );
   }
 
-  void _showSaveBottomSheet(BuildContext context, SurveyState survey) {
-    final TextEditingController namaLahanController = TextEditingController(text: 'Sawah Blok Krajan');
-    final TextEditingController utaraController = TextEditingController(text: 'Sawah Bpk. Tono');
-    final TextEditingController timurController = TextEditingController(text: 'Jalan Usaha Tani');
-    final TextEditingController selatanController = TextEditingController(text: 'Sawah Bpk. Samsi');
-    final TextEditingController baratController = TextEditingController(text: 'Saluran Irigasi');
+  Future<void> _showSaveBottomSheet(BuildContext context, SurveyState survey) async {
+    final TextEditingController namaLahanController = TextEditingController();
+    final TextEditingController utaraController = TextEditingController();
+    final TextEditingController timurController = TextEditingController();
+    final TextEditingController selatanController = TextEditingController();
+    final TextEditingController baratController = TextEditingController();
     String selectedKomoditas = 'Padi';
+
+    final user = AuthSessionService.instance.currentUser;
+    final db = await AppDatabase.instance.database;
+    List<Map<String, dynamic>> farmers = [];
+
+    if (user != null && user.role == UserRole.petani) {
+      farmers = [
+        {
+          'id': user.id,
+          'nama': user.name,
+          'nik': user.nik ?? '',
+          'poktan_nama': user.poktanName ?? '-',
+        }
+      ];
+    } else {
+      final cached = await db.query('cached_petani', orderBy: 'nama ASC');
+      farmers = cached.map((e) => Map<String, dynamic>.from(e)).toList();
+      if (farmers.isEmpty) {
+        try {
+          final res = await ApiClient.instance.get('/petani');
+          if (res.statusCode == 200) {
+            final raw = res.data;
+            final List items = raw is List ? raw : (raw is Map && raw['data'] is List ? raw['data'] : []);
+            farmers = items.map((e) {
+              final m = Map<String, dynamic>.from(e as Map);
+              return {
+                'id': m['id']?.toString() ?? '',
+                'nama': m['nama']?.toString() ?? '',
+                'nik': m['nik']?.toString() ?? '',
+                'poktan_nama': m['poktan']?['nama']?.toString() ?? '-',
+              };
+            }).toList();
+          }
+        } catch (_) {}
+      }
+    }
+
+    String? selectedPetaniId = farmers.isNotEmpty ? farmers.first['id']?.toString() : null;
+    bool isSaving = false;
+
+    if (!context.mounted) return;
 
     showModalBottomSheet(
       context: context,
@@ -578,159 +657,228 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          left: 20,
-          right: 20,
-          top: 20,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Simpan Petak Sawah Hasil Ukur',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              Text(
-                'Hasil: ${survey.liveLuasHa} Ha (${survey.liveLuasM2.toStringAsFixed(0)} m²)',
-                style: const TextStyle(fontSize: 12, color: AppColors.primaryDark, fontWeight: FontWeight.bold),
-              ),
-              const Divider(height: 24),
-
-              TextField(
-                controller: namaLahanController,
-                decoration: const InputDecoration(
-                  labelText: 'Nama Petak / Blok Hamparan *',
-                  hintText: 'Misal: Sawah Blok Glundengan Kidul',
-                  border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+            left: 20,
+            right: 20,
+            top: 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Simpan Petak Sawah Hasil Ukur',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
-              ),
-              const SizedBox(height: 12),
-
-              DropdownButtonFormField<String>(
-                value: selectedKomoditas,
-                decoration: const InputDecoration(
-                  labelText: 'Komoditas Tanaman',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+                Text(
+                  'Hasil: ${survey.liveLuasHa} Ha (${survey.liveLuasM2.toStringAsFixed(0)} m²)',
+                  style: const TextStyle(fontSize: 12, color: AppColors.primaryDark, fontWeight: FontWeight.bold),
                 ),
-                items: ['Padi', 'Jagung', 'Tebu', 'Kedelai', 'Bawang Merah', 'Tembakau', 'Hortikultura']
-                    .map((k) => DropdownMenuItem(value: k, child: Text(k, style: const TextStyle(fontSize: 13))))
-                    .toList(),
-                onChanged: (v) => selectedKomoditas = v ?? selectedKomoditas,
-              ),
-              const SizedBox(height: 12),
+                const Divider(height: 24),
 
-              const Text(
-                'Batas Sempadan Fisik Lahan (Surat Ukur / Pipil):',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMain),
-              ),
-              const SizedBox(height: 8),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: utaraController,
-                      decoration: const InputDecoration(
-                        labelText: 'Batas Utara',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
+                if (farmers.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    value: selectedPetaniId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Pemilik Lahan (Data Real Neon) *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
                     ),
+                    items: farmers
+                        .take(200)
+                        .map((f) => DropdownMenuItem(
+                              value: f['id']?.toString(),
+                              child: Text(
+                                '${f['nama']} (${f['nik']})',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ))
+                        .toList(),
+                    onChanged: (v) => setSheetState(() => selectedPetaniId = v),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: timurController,
-                      decoration: const InputDecoration(
-                        labelText: 'Batas Timur',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
+                  const SizedBox(height: 12),
                 ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: selatanController,
-                      decoration: const InputDecoration(
-                        labelText: 'Batas Selatan',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: baratController,
-                      decoration: const InputDecoration(
-                        labelText: 'Batas Barat',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
 
-              SizedBox(
-                width: double.infinity,
-                height: 46,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                TextField(
+                  controller: namaLahanController,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama Petak / Blok Hamparan *',
+                    hintText: 'Contoh: Klampisireng / Blok Krajan',
+                    border: OutlineInputBorder(),
                   ),
-                  onPressed: () async {
-                    final coords = survey.points.map((p) => [p.latitude, p.longitude]).toList();
-                    final db = await AppDatabase.instance.database;
+                ),
+                const SizedBox(height: 12),
 
-                    // Simpan ke antrean survei offline SQLite
-                    await db.insert('offline_surveys', {
-                      'id': 'srv-${DateTime.now().millisecondsSinceEpoch}',
-                      'nama_lahan': namaLahanController.text,
-                      'petani_id': 'petani-supriyanto',
-                      'petani_nama': 'SUPRIYANTO',
-                      'poktan_nama': 'Poktan Sri Mulyo',
-                      'komoditas': selectedKomoditas,
-                      'coordinates_json': jsonEncode(coords),
-                      'luas_ha': survey.liveLuasHa,
-                      'luas_m2': survey.liveLuasM2,
-                      'batas_utara': utaraController.text,
-                      'batas_selatan': selatanController.text,
-                      'batas_timur': timurController.text,
-                      'batas_barat': baratController.text,
-                      'sync_status': 'PENDING',
-                      'recorded_at': DateTime.now().toIso8601String(),
-                    });
+                DropdownButtonFormField<String>(
+                  value: selectedKomoditas,
+                  decoration: const InputDecoration(
+                    labelText: 'Komoditas Tanaman',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: ['Padi', 'Jagung', 'Tebu', 'Kedelai', 'Bawang Merah', 'Tembakau', 'Hortikultura']
+                      .map((k) => DropdownMenuItem(value: k, child: Text(k, style: const TextStyle(fontSize: 13))))
+                      .toList(),
+                  onChanged: (v) => setSheetState(() => selectedKomoditas = v ?? selectedKomoditas),
+                ),
+                const SizedBox(height: 12),
 
-                    if (context.mounted) {
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Petak sawah berhasil disimpan di database offline! Siap disinkronkan ke server.'),
-                          backgroundColor: AppColors.primary,
+                const Text(
+                  'Batas Sempadan Fisik Lahan (Surat Ukur / Pipil):',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMain),
+                ),
+                const SizedBox(height: 8),
+
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: utaraController,
+                        decoration: const InputDecoration(
+                          labelText: 'Batas Utara',
+                          hintText: 'Contoh: Jalan / Irigasi',
+                          border: OutlineInputBorder(),
+                          isDense: true,
                         ),
-                      );
-                      ref.read(surveyProvider.notifier).resetSurvey();
-                    }
-                  },
-                  icon: const Icon(Icons.cloud_upload),
-                  label: const Text('Simpan Petak Sawah ke SQLite & Antrean'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: timurController,
+                        decoration: const InputDecoration(
+                          labelText: 'Batas Timur',
+                          hintText: 'Nama pemilik/batas',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: selatanController,
+                        decoration: const InputDecoration(
+                          labelText: 'Batas Selatan',
+                          hintText: 'Nama pemilik/batas',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: baratController,
+                        decoration: const InputDecoration(
+                          labelText: 'Batas Barat',
+                          hintText: 'Nama pemilik/batas',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryDark,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: isSaving
+                        ? null
+                        : () async {
+                            final namaLahan = namaLahanController.text.trim();
+                            if (namaLahan.isEmpty) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Nama petak / blok hamparan wajib diisi!'),
+                                  backgroundColor: AppColors.danger,
+                                ),
+                              );
+                              return;
+                            }
+                            if (selectedPetaniId == null || selectedPetaniId!.isEmpty) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Pilih pemilik lahan terlebih dahulu (sinkronkan data petani).'),
+                                  backgroundColor: AppColors.danger,
+                                ),
+                              );
+                              return;
+                            }
+
+                            setSheetState(() => isSaving = true);
+
+                            final selectedFarmer = farmers.firstWhere(
+                              (f) => f['id']?.toString() == selectedPetaniId,
+                              orElse: () => {'id': selectedPetaniId, 'nama': 'Petani', 'poktan_nama': '-'},
+                            );
+                            final coords = survey.points.map((p) => [p.latitude, p.longitude]).toList();
+                            final clientSubId = 'mob-${DateTime.now().millisecondsSinceEpoch}';
+
+                            await db.insert('offline_surveys', {
+                              'id': 'srv-${DateTime.now().millisecondsSinceEpoch}',
+                              'nama_lahan': namaLahan,
+                              'petani_id': selectedFarmer['id']?.toString() ?? '',
+                              'petani_nama': selectedFarmer['nama']?.toString() ?? '',
+                              'poktan_nama': selectedFarmer['poktan_nama']?.toString() ?? '-',
+                              'komoditas': selectedKomoditas,
+                              'coordinates_json': jsonEncode(coords),
+                              'luas_ha': survey.liveLuasHa,
+                              'luas_m2': survey.liveLuasM2,
+                              'batas_utara': utaraController.text.trim(),
+                              'batas_selatan': selatanController.text.trim(),
+                              'batas_timur': timurController.text.trim(),
+                              'batas_barat': baratController.text.trim(),
+                              'client_submission_id': clientSubId,
+                              'sync_status': 'PENDING',
+                              'recorded_at': DateTime.now().toIso8601String(),
+                            });
+
+                            // Coba langsung kirim ke Neon jika sinyal internet tersedia
+                            final syncRes = await SyncService.instance.syncAll();
+                            await _loadNeighborLahan();
+
+                            if (context.mounted) {
+                              Navigator.pop(ctx);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    syncRes.uploadedSurveys > 0
+                                        ? 'Petak sawah berhasil disimpan & langsung tersinkron ke Neon PostgreSQL!'
+                                        : 'Petak sawah tersimpan aman di antrean offline. Akan terkirim otomatis saat sinyal stabil.',
+                                  ),
+                                  backgroundColor: AppColors.primary,
+                                ),
+                              );
+                              ref.read(surveyProvider.notifier).resetSurvey();
+                            }
+                          },
+                    icon: isSaving
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                        : const Icon(Icons.cloud_upload),
+                    label: Text(isSaving ? 'Menyimpan...' : 'Simpan & Sinkronkan ke Neon'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

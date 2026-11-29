@@ -224,9 +224,9 @@ class _PetaniListScreenState extends State<PetaniListScreen> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text('• ${a['komoditas'] ?? 'Padi'}:', style: const TextStyle(fontSize: 12)),
+                            Text('• ${a['komoditas'] ?? 'Padi'} (${a['musimTanam'] ?? 'MT 1'}):', style: const TextStyle(fontSize: 12)),
                             Text(
-                              'Urea: ${a['kuotaUrea'] ?? 0} kg | NPK: ${a['kuotaNpk'] ?? 0} kg',
+                              'Urea: ${(a['sisaUreaKg'] ?? a['jatahUreaKg'] ?? 0)} kg | NPK: ${(a['sisaNpkKg'] ?? a['jatahNpkKg'] ?? 0)} kg',
                               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
                             ),
                           ],

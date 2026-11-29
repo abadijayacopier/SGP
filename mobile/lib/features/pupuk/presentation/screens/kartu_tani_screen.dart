@@ -6,7 +6,7 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/services/auth_session_service.dart';
 
 /// Kartu Tani Digital & Cek Kuota Pupuk e-RDKK
-/// Terintegrasi Dinamis dengan Neon PostgreSQL & SQLite Offline
+/// 100% Real-Time Sinkron dengan Neon PostgreSQL (/api/cek-kuota & /api/petani) — TANPA DATA DUMMY
 class KartuTaniScreen extends StatefulWidget {
   final Map<String, dynamic>? farmerData;
   final String? initialNik;
@@ -30,10 +30,14 @@ class KartuTaniScreen extends StatefulWidget {
 }
 
 class _KartuTaniScreenState extends State<KartuTaniScreen> {
+  String _nomorKartu = '';
   String _namaPetani = '';
   String _nik = '';
   String _namaPoktan = '';
+  String _ketuaPoktan = '';
   String _desa = '';
+  String _alamat = '';
+  String _statusVerifikasi = '';
   double _luasHa = 0.0;
 
   double _jatahUrea = 0.0;
@@ -43,180 +47,220 @@ class _KartuTaniScreenState extends State<KartuTaniScreen> {
   double _jatahOrganik = 0.0;
   double _sisaOrganik = 0.0;
 
-  bool _isLoading = false;
+  bool _isLoading = true;
+  bool _hasLoadedData = false;
+  String? _errorMessage;
   String? _dataSourceInfo;
+
+  List<Map<String, dynamic>> _alokasiDetail = [];
+  List<Map<String, dynamic>> _lahanList = [];
   List<Map<String, dynamic>> _riwayatTebus = [];
   List<Map<String, dynamic>> _availableFarmers = [];
 
   @override
   void initState() {
     super.initState();
-    _initFarmerData();
-    _loadAvailableFarmers();
+    _bootstrap();
   }
 
-  void _initFarmerData() {
-    if (widget.farmerData != null) {
-      final f = widget.farmerData!;
-      _namaPetani = f['nama']?.toString() ?? f['name']?.toString() ?? 'Petani';
-      _nik = f['nik']?.toString() ?? '';
-      _namaPoktan = f['poktan']?['nama']?.toString() ?? f['poktan_nama']?.toString() ?? 'Poktan Mandiri';
-      _desa = f['desa']?.toString() ?? 'Kediren';
-      _luasHa = (f['totalLuasLahan'] as num?)?.toDouble() ??
-          (f['luas_lahan'] as num?)?.toDouble() ??
-          (f['luasHa'] as num?)?.toDouble() ??
-          1.0;
-      _calculateDefaultQuotas(_luasHa);
-      _fetchRealDataFromServer(_nik);
-      return;
-    }
-
-    if (widget.initialNik != null && widget.initialNik!.isNotEmpty) {
-      _nik = widget.initialNik!;
-      _namaPetani = widget.initialName ?? 'Petani';
-      _namaPoktan = widget.initialPoktan ?? 'Poktan Sri Mulyo';
-      _desa = widget.initialDesa ?? 'Kediren';
-      _luasHa = widget.initialLuasHa ?? 1.25;
-      _calculateDefaultQuotas(_luasHa);
-      _fetchRealDataFromServer(_nik);
-      return;
-    }
-
-    // Cek pengguna yang sedang login
+  Future<void> _bootstrap() async {
     final user = AuthSessionService.instance.currentUser;
-    if (user != null && user.role == UserRole.petani && user.nik != null && user.nik!.isNotEmpty) {
-      _nik = user.nik!;
-      _namaPetani = user.name;
-      _namaPoktan = user.poktanName ?? 'Poktan Sri Mulyo';
-      _desa = user.desa ?? 'Kediren';
-      _luasHa = user.totalLuasLahan ?? 1.25;
-      _calculateDefaultQuotas(_luasHa);
-      _fetchRealDataFromServer(_nik);
-    } else {
-      // Default: Muat petani pertama dari database lokal
-      _loadFirstFarmerFromDb();
+    final isPetaniUser = user?.role == UserRole.petani;
+
+    // 1. Jika bukan petani (Admin/PPL/Poktan/Kios), siapkan daftar petani real dari Neon
+    if (!isPetaniUser) {
+      await _loadAvailableFarmers();
     }
-  }
 
-  void _calculateDefaultQuotas(double luas) {
-    // Standar e-RDKK Pertanian Lembeyan per Hektar per Tahun:
-    // Urea: ~150 kg/Ha, NPK: ~120 kg/Ha, Organik: ~200 kg/Ha
-    final effectiveLuas = luas > 0 ? luas : 1.0;
-    _jatahUrea = (effectiveLuas * 150).roundToDouble();
-    _sisaUrea = _jatahUrea;
-    _jatahNpk = (effectiveLuas * 120).roundToDouble();
-    _sisaNpk = _jatahNpk;
-    _jatahOrganik = (effectiveLuas * 200).roundToDouble();
-    _sisaOrganik = _jatahOrganik;
-    _dataSourceInfo = 'Estimasi alokasi e-RDKK berdasar luas lahan ($effectiveLuas Ha)';
-  }
+    // 2. Tentukan NIK awal yang akan dimuat secara real-time dari Neon
+    String targetNik = '';
+    if (widget.farmerData != null) {
+      targetNik = widget.farmerData!['nik']?.toString() ?? '';
+    } else if (widget.initialNik != null && widget.initialNik!.isNotEmpty) {
+      targetNik = widget.initialNik!;
+    } else if (isPetaniUser && user?.nik != null && user!.nik!.isNotEmpty) {
+      targetNik = user.nik!;
+    } else if (_availableFarmers.isNotEmpty) {
+      targetNik = _availableFarmers.first['nik']?.toString() ?? '';
+    }
 
-  Future<void> _loadFirstFarmerFromDb() async {
-    setState(() => _isLoading = true);
-    try {
-      final db = await AppDatabase.instance.database;
-      final list = await db.query('cached_petani', limit: 1);
-      if (list.isNotEmpty) {
-        final p = list.first;
+    if (targetNik.isNotEmpty) {
+      await _fetchRealDataFromNeon(targetNik);
+    } else {
+      if (mounted) {
         setState(() {
-          _nik = p['nik']?.toString() ?? '3520033010900002';
-          _namaPetani = p['nama']?.toString() ?? 'SUPRIYANTO';
-          _namaPoktan = p['poktan_nama']?.toString() ?? 'Poktan Sri Mulyo';
-          _desa = p['desa']?.toString() ?? 'Kediren';
-          _luasHa = (p['luas_lahan'] as num?)?.toDouble() ?? 1.85;
-          _calculateDefaultQuotas(_luasHa);
+          _isLoading = false;
+          _hasLoadedData = false;
+          _errorMessage = 'Belum ada data petani tersinkronisasi. Pastikan perangkat terhubung ke internet untuk menarik data dari Neon PostgreSQL.';
         });
-        _fetchRealDataFromServer(_nik);
       }
-    } catch (_) {
-      // Abaikan jika database belum siap
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   Future<void> _loadAvailableFarmers() async {
+    // Coba tarik langsung dari Neon /api/petani
+    try {
+      final res = await ApiClient.instance.get('/petani');
+      if (res.statusCode == 200) {
+        final dynamic raw = res.data;
+        List<dynamic> items = [];
+        if (raw is List) {
+          items = raw;
+        } else if (raw is Map && raw['data'] is List) {
+          items = raw['data'];
+        }
+        if (items.isNotEmpty && mounted) {
+          setState(() {
+            _availableFarmers = items.map((e) {
+              final map = Map<String, dynamic>.from(e as Map);
+              final poktan = map['poktan'] as Map<String, dynamic>?;
+              return {
+                'id': map['id']?.toString() ?? '',
+                'nik': map['nik']?.toString() ?? '',
+                'nama': map['nama']?.toString() ?? '',
+                'desa': map['desa']?.toString() ?? '',
+                'poktan_nama': poktan?['nama']?.toString() ?? '-',
+                'luas_lahan': (map['totalLuasLahan'] as num?)?.toDouble() ?? 0.0,
+              };
+            }).toList();
+          });
+          return;
+        }
+      }
+    } catch (_) {}
+
+    // Fallback: ambil dari cache SQLite (hasil sync Neon sebelumnya)
     try {
       final db = await AppDatabase.instance.database;
       final list = await db.query('cached_petani', orderBy: 'nama ASC');
       if (mounted) {
         setState(() {
-          _availableFarmers = list;
+          _availableFarmers = list.map((e) => Map<String, dynamic>.from(e)).toList();
         });
       }
     } catch (_) {}
   }
 
-  Future<void> _fetchRealDataFromServer(String queryNik) async {
+  Future<void> _fetchRealDataFromNeon(String queryNik) async {
     if (queryNik.isEmpty) return;
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
     try {
-      // 1. Panggil endpoint resmi cek-kuota Neon PostgreSQL
       final res = await ApiClient.instance.get('/cek-kuota', queryParameters: {'q': queryNik});
-      if (res.statusCode == 200 && res.data != null && res.data['success'] == true) {
-        final data = res.data;
+      if (res.statusCode == 200 && res.data is Map && res.data['success'] == true) {
+        final data = res.data as Map<String, dynamic>;
+        final verifiedDoc = data['verifiedDocument'] as Map<String, dynamic>?;
         final petani = data['petani'] as Map<String, dynamic>?;
 
         if (petani != null) {
+          final poktan = petani['poktan'] as Map<String, dynamic>?;
           final alokasiList = (petani['alokasiPupuk'] as List?) ?? [];
+          final lahanRaw = (petani['lahan'] as List?) ?? [];
           final penyaluranList = (petani['penyaluranPupuk'] as List?) ?? [];
 
-          double totalUrea = 0.0;
-          double totalNpk = 0.0;
-          double totalOrganik = 0.0;
+          double jatahUrea = 0.0;
+          double sisaUrea = 0.0;
+          double jatahNpk = 0.0;
+          double sisaNpk = 0.0;
+          double jatahOrganik = 0.0;
+          double sisaOrganik = 0.0;
+          double totalLuasTanamAlokasi = 0.0;
 
-          for (final a in alokasiList) {
-            totalUrea += (a['ureaKg'] as num?)?.toDouble() ?? (a['kuotaUrea'] as num?)?.toDouble() ?? 0.0;
-            totalNpk += (a['npkKg'] as num?)?.toDouble() ?? (a['kuotaNpk'] as num?)?.toDouble() ?? 0.0;
-            totalOrganik += (a['organikKg'] as num?)?.toDouble() ?? (a['kuotaOrganik'] as num?)?.toDouble() ?? 0.0;
-          }
+          final List<Map<String, dynamic>> parsedAlokasi = [];
+          for (final item in alokasiList) {
+            final a = Map<String, dynamic>.from(item as Map);
+            final jU = (a['jatahUreaKg'] as num?)?.toDouble() ?? 0.0;
+            final sU = (a['sisaUreaKg'] as num?)?.toDouble() ?? jU;
+            final jN = (a['jatahNpkKg'] as num?)?.toDouble() ?? 0.0;
+            final sN = (a['sisaNpkKg'] as num?)?.toDouble() ?? jN;
+            final jO = (a['jatahOrganikKg'] as num?)?.toDouble() ?? 0.0;
+            final sO = (a['sisaOrganikKg'] as num?)?.toDouble() ?? jO;
+            final lT = (a['luasTanamHa'] as num?)?.toDouble() ?? 0.0;
 
-          double tebusUrea = 0.0;
-          double tebusNpk = 0.0;
-          double tebusOrganik = 0.0;
-          List<Map<String, dynamic>> tebusHistory = [];
+            jatahUrea += jU;
+            sisaUrea += sU;
+            jatahNpk += jN;
+            sisaNpk += sN;
+            jatahOrganik += jO;
+            sisaOrganik += sO;
+            totalLuasTanamAlokasi += lT;
 
-          for (final p in penyaluranList) {
-            final u = (p['jumlahUrea'] as num?)?.toDouble() ?? 0.0;
-            final n = (p['jumlahNpk'] as num?)?.toDouble() ?? 0.0;
-            final o = (p['jumlahOrganik'] as num?)?.toDouble() ?? 0.0;
-            tebusUrea += u;
-            tebusNpk += n;
-            tebusOrganik += o;
-
-            tebusHistory.add({
-              'nomorNota': p['nomorNota'] ?? 'NOTA-${p['id']}',
-              'tanggal': p['tanggalPenyaluran'] ?? p['createdAt'] ?? '',
-              'kios': p['namaKios'] ?? 'CV. Bumi Subur',
-              'urea': u,
-              'npk': n,
-              'organik': o,
+            parsedAlokasi.add({
+              'tahun': a['tahun'] ?? 2026,
+              'musimTanam': a['musimTanam']?.toString() ?? 'MT 1',
+              'komoditas': a['komoditas']?.toString() ?? 'Padi',
+              'luasTanamHa': lT,
+              'jatahUreaKg': jU,
+              'sisaUreaKg': sU,
+              'jatahNpkKg': jN,
+              'sisaNpkKg': sN,
+              'jatahOrganikKg': jO,
+              'sisaOrganikKg': sO,
+              'status': a['status']?.toString() ?? 'AKTIF',
             });
           }
 
+          final List<Map<String, dynamic>> parsedLahan = lahanRaw.map((e) {
+            final l = Map<String, dynamic>.from(e as Map);
+            return {
+              'kodeLahan': l['kodeLahan']?.toString() ?? '-',
+              'namaLahan': l['namaLahan']?.toString() ?? 'Lahan Sawah',
+              'komoditas': l['komoditas']?.toString() ?? 'Padi',
+              'luasHa': (l['luasHa'] as num?)?.toDouble() ?? 0.0,
+              'luasM2': (l['luasM2'] as num?)?.toDouble() ?? 0.0,
+              'statusIrigasi': l['statusIrigasi']?.toString() ?? '-',
+              'batasUtara': l['batasUtara']?.toString() ?? '-',
+              'batasSelatan': l['batasSelatan']?.toString() ?? '-',
+              'batasTimur': l['batasTimur']?.toString() ?? '-',
+              'batasBarat': l['batasBarat']?.toString() ?? '-',
+            };
+          }).toList();
+
+          final List<Map<String, dynamic>> parsedPenyaluran = penyaluranList.map((e) {
+            final p = Map<String, dynamic>.from(e as Map);
+            return {
+              'nomorNota': p['nomorNota']?.toString() ?? '-',
+              'tanggal': _formatTanggal(p['tanggalPenyaluran']?.toString() ?? p['createdAt']?.toString() ?? ''),
+              'kios': p['namaKios']?.toString() ?? '-',
+              'urea': (p['jumlahUreaKg'] as num?)?.toDouble() ?? 0.0,
+              'npk': (p['jumlahNpkKg'] as num?)?.toDouble() ?? 0.0,
+              'organik': (p['jumlahOrganikKg'] as num?)?.toDouble() ?? 0.0,
+              'totalBiayaRp': (p['totalBiayaRp'] as num?)?.toDouble() ?? 0.0,
+              'status': p['status']?.toString() ?? 'SELESAI',
+            };
+          }).toList();
+
+          final double rawLuas = (petani['totalLuasLahan'] as num?)?.toDouble() ?? 0.0;
+          final double effectiveLuas = rawLuas > 0 ? rawLuas : totalLuasTanamAlokasi;
+
           if (mounted) {
             setState(() {
-              _namaPetani = petani['nama'] ?? _namaPetani;
-              _nik = petani['nik'] ?? _nik;
-              _namaPoktan = petani['poktan']?['nama'] ?? _namaPoktan;
-              _desa = petani['desa'] ?? _desa;
-              _luasHa = (petani['totalLuasLahan'] as num?)?.toDouble() ?? _luasHa;
+              _nomorKartu = verifiedDoc?['nomor']?.toString() ?? 'KT-LMB-${queryNik.substring(queryNik.length > 6 ? queryNik.length - 6 : 0)}';
+              _namaPetani = petani['nama']?.toString() ?? '-';
+              _nik = petani['nik']?.toString() ?? queryNik;
+              _namaPoktan = poktan?['nama']?.toString() ?? '-';
+              _ketuaPoktan = poktan?['ketua']?.toString() ?? '';
+              _desa = petani['desa']?.toString() ?? '-';
+              _alamat = petani['alamat']?.toString() ?? '';
+              _statusVerifikasi = petani['statusVerifikasi']?.toString() ?? 'TERVERIFIKASI';
+              _luasHa = effectiveLuas;
 
-              if (totalUrea > 0 || totalNpk > 0 || totalOrganik > 0) {
-                _jatahUrea = totalUrea;
-                _sisaUrea = (totalUrea - tebusUrea).clamp(0.0, totalUrea);
-                _jatahNpk = totalNpk;
-                _sisaNpk = (totalNpk - tebusNpk).clamp(0.0, totalNpk);
-                _jatahOrganik = totalOrganik;
-                _sisaOrganik = (totalOrganik - tebusOrganik).clamp(0.0, totalOrganik);
-                _dataSourceInfo = '✅ Terhubung Real-Time ke Database Neon PostgreSQL';
-              } else {
-                _calculateDefaultQuotas(_luasHa);
-                _dataSourceInfo = 'Data petani valid di Neon, alokasi pupuk dihitung otomatis';
-              }
-              _riwayatTebus = tebusHistory;
+              _jatahUrea = jatahUrea;
+              _sisaUrea = sisaUrea;
+              _jatahNpk = jatahNpk;
+              _sisaNpk = sisaNpk;
+              _jatahOrganik = jatahOrganik;
+              _sisaOrganik = sisaOrganik;
+
+              _alokasiDetail = parsedAlokasi;
+              _lahanList = parsedLahan;
+              _riwayatTebus = parsedPenyaluran;
+              _hasLoadedData = true;
+              _dataSourceInfo = 'Terhubung Real-Time • Neon PostgreSQL (bpplembeyan.vercel.app)';
               _isLoading = false;
             });
             return;
@@ -224,29 +268,38 @@ class _KartuTaniScreenState extends State<KartuTaniScreen> {
         }
       }
     } catch (e) {
-      debugPrint('Sync cek-kuota error: $e');
+      debugPrint('Fetch real Kartu Tani from Neon failed: $e');
     }
 
-    // Fallback: cari dari SQLite
+    // Fallback offline murni dari cache SQLite (hanya identitas hasil sinkronisasi, tanpa angka kuota palsu)
     try {
       final db = await AppDatabase.instance.database;
       final rows = await db.query(
         'cached_petani',
-        where: 'nik = ? OR nik LIKE ?',
-        whereArgs: [queryNik, '%$queryNik%'],
+        where: 'nik = ?',
+        whereArgs: [queryNik],
         limit: 1,
       );
-
       if (rows.isNotEmpty && mounted) {
         final r = rows.first;
         setState(() {
-          _namaPetani = r['nama'] as String;
-          _nik = r['nik'] as String;
-          _namaPoktan = r['poktan_nama'] as String;
-          _desa = r['desa'] as String;
-          _luasHa = (r['luas_lahan'] as num?)?.toDouble() ?? 1.0;
-          _calculateDefaultQuotas(_luasHa);
-          _dataSourceInfo = '📁 Data Offline Tersimpan di Memori Smartphone (SQLite)';
+          _nomorKartu = 'OFFLINE-CACHE';
+          _namaPetani = r['nama']?.toString() ?? '-';
+          _nik = r['nik']?.toString() ?? queryNik;
+          _namaPoktan = r['poktan_nama']?.toString() ?? '-';
+          _desa = r['desa']?.toString() ?? '-';
+          _luasHa = (r['luas_lahan'] as num?)?.toDouble() ?? 0.0;
+          _jatahUrea = 0;
+          _sisaUrea = 0;
+          _jatahNpk = 0;
+          _sisaNpk = 0;
+          _jatahOrganik = 0;
+          _sisaOrganik = 0;
+          _alokasiDetail = [];
+          _lahanList = [];
+          _riwayatTebus = [];
+          _hasLoadedData = true;
+          _dataSourceInfo = 'Mode Offline • Hubungkan internet untuk memuat kuota pupuk terbaru dari Neon';
           _isLoading = false;
         });
         return;
@@ -256,12 +309,21 @@ class _KartuTaniScreenState extends State<KartuTaniScreen> {
     if (mounted) {
       setState(() {
         _isLoading = false;
-        _dataSourceInfo = 'Mode Offline: Kuota dihitung berdasarkan luas lahan ($luasHaStr Ha)';
+        _hasLoadedData = false;
+        _errorMessage = 'Gagal mengambil data Kartu Tani ($queryNik) dari server Neon. Periksa koneksi internet lalu tekan Muat Ulang.';
       });
     }
   }
 
-  String get luasHaStr => _luasHa > 0 ? _luasHa.toStringAsFixed(2) : '1.25';
+  String _formatTanggal(String iso) {
+    if (iso.isEmpty) return '-';
+    try {
+      final dt = DateTime.parse(iso).toLocal();
+      return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+    } catch (_) {
+      return iso.length >= 10 ? iso.substring(0, 10) : iso;
+    }
+  }
 
   void _showFarmerPickerModal() {
     final searchCtrl = TextEditingController();
@@ -281,14 +343,17 @@ class _KartuTaniScreenState extends State<KartuTaniScreen> {
             right: 20,
           ),
           child: SizedBox(
-            height: 480,
+            height: 500,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Pilih Petani Terdaftar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    Text(
+                      'Pilih Petani Neon (${_availableFarmers.length})',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
                     IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
                   ],
                 ),
@@ -296,7 +361,7 @@ class _KartuTaniScreenState extends State<KartuTaniScreen> {
                 TextField(
                   controller: searchCtrl,
                   decoration: InputDecoration(
-                    hintText: 'Ketik nama atau 16 digit NIK...',
+                    hintText: 'Cari nama petani atau 16 digit NIK...',
                     prefixIcon: const Icon(Icons.search, color: AppColors.primary),
                     filled: true,
                     fillColor: AppColors.background,
@@ -309,7 +374,8 @@ class _KartuTaniScreenState extends State<KartuTaniScreen> {
                       filtered = _availableFarmers.where((p) {
                         final n = (p['nama'] ?? '').toString().toLowerCase();
                         final k = (p['nik'] ?? '').toString();
-                        return n.contains(q) || k.contains(q);
+                        final d = (p['desa'] ?? '').toString().toLowerCase();
+                        return n.contains(q) || k.contains(q) || d.contains(q);
                       }).toList();
                     });
                   },
@@ -339,15 +405,10 @@ class _KartuTaniScreenState extends State<KartuTaniScreen> {
                               trailing: isSelected ? const Icon(Icons.check_circle, color: AppColors.primary) : null,
                               onTap: () {
                                 Navigator.pop(ctx);
-                                setState(() {
-                                  _nik = p['nik']?.toString() ?? '';
-                                  _namaPetani = p['nama']?.toString() ?? '';
-                                  _namaPoktan = p['poktan_nama']?.toString() ?? '';
-                                  _desa = p['desa']?.toString() ?? '';
-                                  _luasHa = (p['luas_lahan'] as num?)?.toDouble() ?? 1.0;
-                                  _calculateDefaultQuotas(_luasHa);
-                                });
-                                _fetchRealDataFromServer(_nik);
+                                final nextNik = p['nik']?.toString() ?? '';
+                                if (nextNik.isNotEmpty) {
+                                  _fetchRealDataFromNeon(nextNik);
+                                }
                               },
                             );
                           },
@@ -373,325 +434,479 @@ class _KartuTaniScreenState extends State<KartuTaniScreen> {
         backgroundColor: AppColors.primaryDark,
         foregroundColor: Colors.white,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.people_outline),
-            tooltip: 'Ganti Petani',
-            onPressed: _showFarmerPickerModal,
-          ),
+          if (!isPetaniUser)
+            IconButton(
+              icon: const Icon(Icons.people_outline),
+              tooltip: 'Pilih Petani',
+              onPressed: _availableFarmers.isEmpty ? null : _showFarmerPickerModal,
+            ),
           IconButton(
             icon: _isLoading
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                 : const Icon(Icons.refresh),
-            tooltip: 'Segarkan dari Server',
-            onPressed: () => _fetchRealDataFromServer(_nik),
+            tooltip: 'Segarkan dari Neon',
+            onPressed: _nik.isNotEmpty ? () => _fetchRealDataFromNeon(_nik) : _bootstrap,
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Status Sumber Data (Neon / SQLite)
-            if (_dataSourceInfo != null)
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.primaryBorder),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.cloud_done_outlined, size: 16, color: AppColors.primary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _dataSourceInfo!,
-                        style: const TextStyle(fontSize: 11, color: AppColors.primaryDark, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // Selector Petani untuk Petugas (Admin/PPL/Kios/Poktan)
-            if (!isPetaniUser)
-              InkWell(
-                onTap: _showFarmerPickerModal,
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 14),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.switch_account_outlined, color: AppColors.primary, size: 20),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Petani yang Ditampilkan:', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                            Text(
-                              '$_namaPetani (NIK: $_nik)',
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textMain),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Text('Ganti', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 12)),
-                      const Icon(Icons.arrow_forward_ios, size: 12, color: AppColors.primary),
-                    ],
-                  ),
-                ),
-              ),
-
-            // 1. KARTU TANI DIGITAL (Desain Fisik Resmi Kemenpan / BPP Lembeyan)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF064E3B), Color(0xFF047857), Color(0xFF059669)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x33064E3B),
-                    blurRadius: 16,
-                    offset: Offset(0, 8),
-                  ),
+      body: _isLoading && !_hasLoadedData
+          ? const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(color: AppColors.primary),
+                  SizedBox(height: 12),
+                  Text('Memuat data real Kartu Tani dari Neon...', style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
                 ],
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'KARTU TANI DIGITAL',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1.2,
-                            ),
-                          ),
-                          Text(
-                            'BPP Kecamatan Lembeyan - Kab. Magetan',
-                            style: TextStyle(color: Colors.white70, fontSize: 10),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withAlpha(50),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Text(
-                          'e-RDKK 2026',
-                          style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _namaPetani.toUpperCase(),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 0.5,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'NIK: $_nik',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                                fontFamily: 'monospace',
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '$_namaPoktan • Desa $_desa',
-                              style: const TextStyle(color: Colors.white70, fontSize: 11),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Luas Sawah Terdaftar: $luasHaStr Ha',
-                              style: const TextStyle(color: Color(0xFFA7F3D0), fontSize: 11, fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: const [
-                            BoxShadow(color: Color(0x1F000000), blurRadius: 6, offset: Offset(0, 3)),
-                          ],
-                        ),
-                        child: QrImageView(
-                          data: 'https://bpplembeyan.vercel.app/cek-kuota?q=$_nik',
-                          version: QrVersions.auto,
-                          size: 72.0,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // 2. STATUS SISA KUOTA PUPUK SUBSIDI (e-RDKK MT 1 / MT 2 / MT 3)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Alokasi Kuota Pupuk Subsidi 2026',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textMain),
-                ),
-                Text(
-                  'Luas: $luasHaStr Ha',
-                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted, fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            Row(
-              children: [
-                _buildQuotaCard('PUPUK UREA', _sisaUrea, _jatahUrea, AppColors.primary),
-                const SizedBox(width: 8),
-                _buildQuotaCard('NPK PHONSKA', _sisaNpk, _jatahNpk, AppColors.accentAmber),
-                const SizedBox(width: 8),
-                _buildQuotaCard('ORGANIK', _sisaOrganik, _jatahOrganik, AppColors.accentBlue),
-              ],
-            ),
-
-            const SizedBox(height: 20),
-
-            // 3. RIWAYAT PENEBUSAN PUPUK
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.history, color: AppColors.primary, size: 18),
-                      SizedBox(width: 8),
-                      Text('Riwayat Penebusan di Kios Resmi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  if (_riwayatTebus.isEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(10)),
-                      child: const Center(
-                        child: Text(
-                          'Belum ada transaksi penebusan pupuk musim ini. Kuota masih utuh dan siap ditebus di kios resmi.',
+            )
+          : !_hasLoadedData
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.cloud_off_outlined, size: 52, color: AppColors.textMuted),
+                        const SizedBox(height: 12),
+                        Text(
+                          _errorMessage ?? 'Data Kartu Tani belum tersedia.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                          style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
                         ),
-                      ),
-                    )
-                  else
-                    ..._riwayatTebus.map((r) => Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                        const SizedBox(height: 16),
+                        ElevatedButton.icon(
+                          onPressed: _bootstrap,
+                          style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Muat Ulang dari Neon'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: () => _fetchRealDataFromNeon(_nik),
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(16.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Badge Status Sumber Data Real
+                        if (_dataSourceInfo != null)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppColors.primaryBorder),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _dataSourceInfo!.contains('Real-Time') ? Icons.verified_outlined : Icons.wifi_off,
+                                  size: 16,
+                                  color: _dataSourceInfo!.contains('Real-Time') ? AppColors.primary : AppColors.accentAmber,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _dataSourceInfo!,
+                                    style: const TextStyle(fontSize: 11, color: AppColors.primaryDark, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                        // Pemilih Petani Khusus Petugas (Admin/PPL/Poktan/Kios)
+                        if (!isPetaniUser && _availableFarmers.isNotEmpty)
+                          InkWell(
+                            onTap: _showFarmerPickerModal,
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              margin: const EdgeInsets.only(bottom: 14),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Row(
                                 children: [
-                                  Text(r['nomorNota'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                  Text('${r['kios']} • ${r['tanggal']}', style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                                  const Icon(Icons.switch_account_outlined, color: AppColors.primary, size: 20),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text('Petani Ditampilkan (Database Neon):', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                                        Text(
+                                          '$_namaPetani • $_nik',
+                                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textMain),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Text('Ganti', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 12)),
+                                  const SizedBox(width: 4),
+                                  const Icon(Icons.arrow_forward_ios, size: 12, color: AppColors.primary),
                                 ],
                               ),
-                              Text(
-                                'U: ${r['urea']}kg | N: ${r['npk']}kg',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primaryDark),
+                            ),
+                          ),
+
+                        // 1. KARTU TANI DIGITAL RESMI (Real Data Neon)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF064E3B), Color(0xFF047857), Color(0xFF059669)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(24),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x33064E3B),
+                                blurRadius: 16,
+                                offset: Offset(0, 8),
                               ),
                             ],
                           ),
-                        )),
-                ],
-              ),
-            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'KARTU TANI DIGITAL',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 1.2,
+                                        ),
+                                      ),
+                                      Text(
+                                        _nomorKartu.isNotEmpty ? 'No: $_nomorKartu' : 'BPP Kecamatan Lembeyan',
+                                        style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontFamily: 'monospace'),
+                                      ),
+                                    ],
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withAlpha(50),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      _statusVerifikasi.isNotEmpty ? _statusVerifikasi : 'AKTIF',
+                                      style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 20),
 
-            const SizedBox(height: 20),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _namaPetani.toUpperCase(),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.bold,
+                                            letterSpacing: 0.4,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'NIK: $_nik',
+                                          style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 12,
+                                            fontFamily: 'monospace',
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Poktan $_namaPoktan • Desa $_desa',
+                                          style: const TextStyle(color: Colors.white70, fontSize: 11),
+                                        ),
+                                        if (_alamat.isNotEmpty) ...[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Alamat: $_alamat${_ketuaPoktan.isNotEmpty ? ' • Ketua: $_ketuaPoktan' : ''}',
+                                            style: const TextStyle(color: Colors.white60, fontSize: 10),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Luas Terdaftar: ${_luasHa.toStringAsFixed(2)} Ha',
+                                          style: const TextStyle(color: Color(0xFFA7F3D0), fontSize: 11.5, fontWeight: FontWeight.bold),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Container(
+                                    padding: const EdgeInsets.all(6),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(12),
+                                      boxShadow: const [
+                                        BoxShadow(color: Color(0x1F000000), blurRadius: 6, offset: Offset(0, 3)),
+                                      ],
+                                    ),
+                                    child: QrImageView(
+                                      data: 'https://bpplembeyan.vercel.app/cek-kuota?q=$_nik',
+                                      version: QrVersions.auto,
+                                      size: 72.0,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
 
-            // 4. TOMBOL PETUNJUK & SCAN
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Kartu Tani atas nama $_namaPetani siap diverifikasi petugas KPL CV. Bumi Subur.'),
-                      backgroundColor: AppColors.primary,
+                        const SizedBox(height: 20),
+
+                        // 2. SISA KUOTA PUPUK SUBSIDI REAL (DARI NEON alokasiPupuk)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Alokasi Kuota Pupuk Bersubsidi',
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textMain),
+                            ),
+                            Text(
+                              _alokasiDetail.isNotEmpty
+                                  ? '${_alokasiDetail.first['musimTanam']} ${_alokasiDetail.first['tahun']}'
+                                  : 'e-RDKK 2026',
+                              style: const TextStyle(fontSize: 12, color: AppColors.primaryDark, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+
+                        Row(
+                          children: [
+                            _buildQuotaCard('PUPUK UREA', _sisaUrea, _jatahUrea, AppColors.primary),
+                            const SizedBox(width: 8),
+                            _buildQuotaCard('NPK PHONSKA', _sisaNpk, _jatahNpk, AppColors.accentAmber),
+                            const SizedBox(width: 8),
+                            _buildQuotaCard('ORGANIK', _sisaOrganik, _jatahOrganik, AppColors.accentBlue),
+                          ],
+                        ),
+
+                        // Detail per Musim Tanam dari Neon
+                        if (_alokasiDetail.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          ..._alokasiDetail.map((a) => Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: AppColors.border),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primarySurface,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        '${a['musimTanam']} ${a['tahun']}',
+                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primaryDark),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Komoditas: ${a['komoditas']} • Luas Tanam: ${(a['luasTanamHa'] as num).toStringAsFixed(2)} Ha',
+                                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMain),
+                                          ),
+                                          Text(
+                                            'Urea: ${(a['sisaUreaKg'] as num).toStringAsFixed(0)}/${(a['jatahUreaKg'] as num).toStringAsFixed(0)} kg • NPK: ${(a['sisaNpkKg'] as num).toStringAsFixed(0)}/${(a['jatahNpkKg'] as num).toStringAsFixed(0)} kg • Org: ${(a['sisaOrganikKg'] as num).toStringAsFixed(0)}/${(a['jatahOrganikKg'] as num).toStringAsFixed(0)} kg',
+                                            style: const TextStyle(fontSize: 10.5, color: AppColors.textMuted),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )),
+                        ],
+
+                        const SizedBox(height: 18),
+
+                        // 3. DAFTAR PETAK LAHAN TERPETAKAN REAL (DARI NEON lahan[])
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.layers_outlined, color: AppColors.primary, size: 18),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Petak Lahan Spasial Terdaftar (${_lahanList.length})',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              if (_lahanList.isEmpty)
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(10)),
+                                  child: const Text(
+                                    'Belum ada poligon petak sawah terpetakan untuk petani ini di database GIS.',
+                                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                  ),
+                                )
+                              else
+                                ..._lahanList.map((l) => Container(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.background,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  '${l['namaLahan']} (${l['kodeLahan']})',
+                                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: AppColors.textMain),
+                                                ),
+                                              ),
+                                              Text(
+                                                '${(l['luasHa'] as num).toStringAsFixed(2)} Ha',
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primaryDark),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            'Komoditas: ${l['komoditas']} • ${(l['luasM2'] as num).toStringAsFixed(0)} m² • ${l['statusIrigasi']}',
+                                            style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Batas U: ${l['batasUtara']} | S: ${l['batasSelatan']} | T: ${l['batasTimur']} | B: ${l['batasBarat']}',
+                                            style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                                          ),
+                                        ],
+                                      ),
+                                    )),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 16),
+
+                        // 4. RIWAYAT PENEBUSAN PUPUK REAL (DARI NEON penyaluranPupuk[])
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.receipt_long_outlined, color: AppColors.primary, size: 18),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Riwayat Penebusan di Kios (${_riwayatTebus.length})',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              if (_riwayatTebus.isEmpty)
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(10)),
+                                  child: const Text(
+                                    'Belum ada transaksi penebusan pupuk tercatat untuk petani ini di database Neon.',
+                                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                  ),
+                                )
+                              else
+                                ..._riwayatTebus.map((r) => Padding(
+                                      padding: const EdgeInsets.only(bottom: 10),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(r['nomorNota'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                                Text('${r['kios']} • ${r['tanggal']}', style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                                              ],
+                                            ),
+                                          ),
+                                          Text(
+                                            'U: ${(r['urea'] as num).toStringAsFixed(0)}kg | N: ${(r['npk'] as num).toStringAsFixed(0)}kg',
+                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primaryDark),
+                                          ),
+                                        ],
+                                      ),
+                                    )),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 20),
+                      ],
                     ),
-                  );
-                },
-                icon: const Icon(Icons.qr_code_scanner),
-                label: Text(
-                  isPetaniUser ? 'Tunjukkan QR Ini ke Petugas Kios' : 'Verifikasi Penebusan di Kios',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-          ],
-        ),
-      ),
     );
   }
 
@@ -729,7 +944,7 @@ class _KartuTaniScreenState extends State<KartuTaniScreen> {
             const SizedBox(height: 8),
             LinearProgressIndicator(
               value: percent,
-              backgroundColor: color.withOpacity(0.15),
+              backgroundColor: color.withAlpha(38),
               valueColor: AlwaysStoppedAnimation<Color>(color),
               minHeight: 4,
               borderRadius: BorderRadius.circular(4),

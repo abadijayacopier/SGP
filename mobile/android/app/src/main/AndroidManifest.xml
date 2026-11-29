@@ -20,6 +20,10 @@
     <!-- Izin Getaran Haptic saat Titik Patok Berhasil Direkam -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Izin Autentikasi Biometrik Sidik Jari -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+
     <application
         android:label="GIS Pertanian Lembeyan"
         android:name="${applicationName}"

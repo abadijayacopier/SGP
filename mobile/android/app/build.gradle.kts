@@ -16,8 +16,8 @@ android {
 
     defaultConfig {
         applicationId = "com.bpplembeyan.pertanian_mobile"
-        // 21 is required for geolocator, camera, and mobile_scanner
-        minSdk = 21
+        // 24 (Android 7.0+) required for local_auth biometric, geolocator, camera, and mobile_scanner
+        minSdk = 24
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
