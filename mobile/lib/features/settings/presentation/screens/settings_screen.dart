@@ -4,14 +4,17 @@ import '../../../../core/services/auth_session_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/services/app_preferences_service.dart';
 import '../../../../core/services/app_update_service.dart';
+import '../../../../core/services/bluetooth_printer_service.dart';
 import '../../../../core/services/server_config_service.dart';
 import '../../../../core/services/sync_service.dart';
 import '../../../sync/presentation/screens/sync_screen.dart';
 import '../../../about/presentation/screens/about_app_screen.dart';
 import '../../../auth/presentation/screens/unified_login_screen.dart';
+import 'printer_settings_screen.dart';
+import 'user_management_screen.dart';
 
 /// Halaman Pengaturan Terpusat SGP Lembeyan Mobile
-/// Mengatur: Biometrik Sidik Jari, Preferensi Peta GIS, Pembaruan Aplikasi OTA, Sinkronisasi Neon, Tentang Aplikasi, dan Keluar Akun
+/// Mengatur: Biometrik Sidik Jari, Printer Thermal Bluetooth, Manajemen User, Preferensi Peta GIS, Pembaruan Aplikasi OTA, Sinkronisasi Neon, Tentang Aplikasi, dan Keluar Akun
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -26,7 +29,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _showOwnerLabels = true;
   int _cachedPetaniCount = 0;
   int _pendingSurveyCount = 0;
-  String _installedVersionText = 'v1.1.0 (Build 2)';
+  String _installedVersionText = 'v1.3.0 (Build 4)';
+  String _printerSummary = 'Belum diatur — Ketuk untuk menghubungkan';
   bool _checkingUpdate = false;
 
   @override
@@ -41,6 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final petaniCount = await SyncService.instance.getCachedPetaniCount();
     final pendingCount = await SyncService.instance.getPendingSurveyCount();
     final ver = await AppUpdateService.instance.getInstalledVersion();
+    await BluetoothPrinterService.instance.ensureLoaded();
 
     if (mounted) {
       setState(() {
@@ -51,6 +56,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _cachedPetaniCount = petaniCount;
         _pendingSurveyCount = pendingCount;
         _installedVersionText = 'v${ver.versionName} (Build ${ver.buildNumber})';
+        _printerSummary = BluetoothPrinterService.instance.savedSummary;
       });
     }
   }
@@ -207,6 +213,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       }
                     },
             ),
+          ]),
+
+          const SizedBox(height: 18),
+          _buildSectionTitle('PERANGKAT & ADMINISTRASI'),
+          _buildCardWrapper([
+            ListTile(
+              leading: _buildIconBox(Icons.print_rounded, const Color(0xFF0F766E)),
+              title: const Text('Printer Bluetooth Thermal', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+              subtitle: Text(_printerSummary, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+              trailing: const Icon(Icons.chevron_right, color: AppColors.textMuted),
+              onTap: () {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const PrinterSettingsScreen()))
+                    .then((_) => _loadSettings());
+              },
+            ),
+            if (user != null && user.role != UserRole.petani) ...[
+              const Divider(height: 1, indent: 64),
+              ListTile(
+                leading: _buildIconBox(Icons.manage_accounts_rounded, AppColors.primaryDark),
+                title: const Text('Manajemen User & Hak Akses', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                subtitle: Text(
+                  user.role == UserRole.admin
+                      ? 'Tambah, edit, reset kata sandi & hapus akun Admin, PPL, Poktan, Kios'
+                      : 'Lihat daftar akun petugas terdaftar (Edit khusus Admin Dinas)',
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                ),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.textMuted),
+                onTap: () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagementScreen()));
+                },
+              ),
+            ],
           ]),
 
           const SizedBox(height: 18),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/app_update_service.dart';
 
 class AboutAppScreen extends StatelessWidget {
   const AboutAppScreen({super.key});
@@ -67,7 +68,19 @@ class AboutAppScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: AppColors.primaryBorder),
               ),
-              child: const Text('Versi 1.0.0 (Rilis Resmi BPP)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primaryDark)),
+              child: FutureBuilder(
+                future: AppUpdateService.instance.getInstalledVersion(),
+                builder: (context, snapshot) {
+                  final ver = snapshot.data;
+                  final label = ver != null
+                      ? 'Versi ${ver.versionName} (Build ${ver.buildNumber} • Rilis Resmi BPP)'
+                      : 'Versi 1.3.0 (Rilis Resmi BPP)';
+                  return Text(
+                    label,
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primaryDark),
+                  );
+                },
+              ),
             ),
             const SizedBox(height: 20),
 
