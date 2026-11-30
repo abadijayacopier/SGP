@@ -4,6 +4,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../gis_mapping/presentation/screens/field_map_screen.dart';
 import '../../../pupuk/presentation/screens/kartu_tani_screen.dart';
+import '../../../jadwal_tanam/presentation/screens/jadwal_tanam_screen.dart';
 
 class PetaniListScreen extends StatefulWidget {
   final String? initialSearch;
@@ -285,6 +286,37 @@ class _PetaniListScreenState extends State<PetaniListScreen> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.event_note_outlined),
+                label: const Text('Jadwal & Catatan Tanam Petani'),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => JadwalTanamScreen(
+                        initialPetaniId: p['id']?.toString(),
+                        initialPetaniNik: p['nik']?.toString(),
+                        initialPetaniName: p['nama']?.toString(),
+                        initialDesa: p['desa']?.toString(),
+                        initialPoktan: poktan?['nama']?.toString(),
+                        initialLuasHa: (p['totalLuasLahan'] as num?)?.toDouble(),
+                      ),
+                    ),
+                  );
+                },
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primaryDark,
+                  side: const BorderSide(color: AppColors.primaryBorder),
+                  backgroundColor: AppColors.primarySurface,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
             ),
           ],
         ),

@@ -22,7 +22,7 @@ class AppDatabase {
 
     return await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: _createDB,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -50,6 +50,15 @@ class AppDatabase {
           } catch (_) {
             // Kolom sudah ada
           }
+        }
+        if (oldVersion < 5) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS cached_jadwal_tanam (
+              petani_key TEXT PRIMARY KEY,
+              payload_json TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            )
+          ''');
         }
       },
     );
@@ -105,6 +114,14 @@ class AppDatabase {
         luas_ha REAL NOT NULL,
         coordinates_json TEXT NOT NULL,
         detail_json TEXT
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE cached_jadwal_tanam (
+        petani_key TEXT PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       )
     ''');
   }
