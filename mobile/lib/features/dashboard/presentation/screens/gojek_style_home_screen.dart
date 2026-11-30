@@ -4,6 +4,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/services/sync_service.dart';
 import '../../../../core/services/auth_session_service.dart';
 import '../../../../core/services/weather_service.dart';
+import '../../../../core/services/app_update_service.dart';
 import '../../../gis_mapping/presentation/screens/field_map_screen.dart';
 import '../../../pupuk/presentation/screens/kartu_tani_screen.dart';
 import '../../../pupuk/presentation/screens/riwayat_tebus_screen.dart';
@@ -48,6 +49,11 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
   void initState() {
     super.initState();
     _loadAllDashboardData();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        AppUpdateService.instance.checkForUpdate(context);
+      }
+    });
   }
 
   Future<void> _loadAllDashboardData({bool useGpsForWeather = false}) async {

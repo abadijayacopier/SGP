@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
@@ -18,6 +19,7 @@ import '../../providers/survey_provider.dart';
 
 enum MapLayerType {
   googleHybrid,
+  googleRoadmap,
   esriSatellite,
   openStreetMap,
 }
@@ -100,13 +102,26 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
   void _loadMapPreferences() {
     final prefLayer = AppPreferencesService.instance.defaultMapLayer;
     _showOwnerLabels = AppPreferencesService.instance.showOwnerLabels;
-    if (prefLayer == 'esri_satellite') {
+    if (prefLayer == 'google_roadmap') {
+      _currentLayer = MapLayerType.googleRoadmap;
+    } else if (prefLayer == 'esri_satellite') {
       _currentLayer = MapLayerType.esriSatellite;
     } else if (prefLayer == 'osm') {
       _currentLayer = MapLayerType.openStreetMap;
     } else {
       _currentLayer = MapLayerType.googleHybrid;
     }
+  }
+
+  Future<void> _openGoogleMaps(LatLng target) async {
+    final uri = Uri.parse(
+      'https://www.google.com/maps/search/?api=1&query=${target.latitude},${target.longitude}',
+    );
+    try {
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    } catch (_) {}
   }
 
   Future<void> _initGps({bool moveCamera = true}) async {
@@ -538,6 +553,21 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.accentBlue,
+                    side: const BorderSide(color: AppColors.accentBlue),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: () => _openGoogleMaps(lahan['centroid'] as LatLng),
+                  icon: const Icon(Icons.directions, size: 18),
+                  label: const Text('Buka Rute di Google Maps', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
             ],
           ),
         ),
@@ -702,11 +732,23 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.satellite, color: AppColors.primary),
               title: const Text('Google Satelit Hybrid (Rekomendasi)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
-              subtitle: const Text('Citra satelit tajam hingga zoom 20 + label desa/jalan', style: TextStyle(fontSize: 11.5)),
+              subtitle: const Text('Citra satelit tajam + nama toko, masjid, jalan & desa', style: TextStyle(fontSize: 11.5)),
               trailing: _currentLayer == MapLayerType.googleHybrid ? const Icon(Icons.check_circle, color: AppColors.primary) : null,
               onTap: () {
                 setState(() => _currentLayer = MapLayerType.googleHybrid);
                 AppPreferencesService.instance.setDefaultMapLayer('google_hybrid');
+                Navigator.pop(ctx);
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.storefront_outlined, color: AppColors.accentAmber),
+              title: const Text('Google Maps (Jalan, Toko & Tempat)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+              subtitle: const Text('Tampilan peta jalan & ikon tempat persis Google Maps', style: TextStyle(fontSize: 11.5)),
+              trailing: _currentLayer == MapLayerType.googleRoadmap ? const Icon(Icons.check_circle, color: AppColors.primary) : null,
+              onTap: () {
+                setState(() => _currentLayer = MapLayerType.googleRoadmap);
+                AppPreferencesService.instance.setDefaultMapLayer('google_roadmap');
                 Navigator.pop(ctx);
               },
             ),
@@ -764,6 +806,8 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
 
   String _currentTileUrl() {
     switch (_currentLayer) {
+      case MapLayerType.googleRoadmap:
+        return ApiEndpoints.googleRoadmapUrl;
       case MapLayerType.esriSatellite:
         return ApiEndpoints.esriSatelliteUrl;
       case MapLayerType.openStreetMap:
@@ -779,6 +823,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
         return 17; // Cegah grey tile "Map data not yet available" saat zoom dekat di Magetan
       case MapLayerType.openStreetMap:
         return 19;
+      case MapLayerType.googleRoadmap:
       case MapLayerType.googleHybrid:
         return 20;
     }
@@ -786,12 +831,14 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
 
   String _currentLayerSubtitle() {
     switch (_currentLayer) {
+      case MapLayerType.googleRoadmap:
+        return 'Google Maps • ${_registeredLahan.length} Petak Neon';
       case MapLayerType.esriSatellite:
         return 'Esri Satelit • ${_registeredLahan.length} Petak Neon';
       case MapLayerType.openStreetMap:
         return 'OpenStreetMap • ${_registeredLahan.length} Petak Neon';
       case MapLayerType.googleHybrid:
-        return 'Google Satelit • ${_registeredLahan.length} Petak Neon';
+        return 'Google Satelit Hybrid • ${_registeredLahan.length} Petak Neon';
     }
   }
 
@@ -994,26 +1041,30 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                   if (_searchPinPos != null)
                     Marker(
                       point: _searchPinPos!,
-                      width: 140,
-                      height: 52,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: AppColors.danger,
-                              borderRadius: BorderRadius.circular(8),
+                      width: 150,
+                      height: 56,
+                      child: GestureDetector(
+                        onTap: () => _openGoogleMaps(_searchPinPos!),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: AppColors.danger,
+                                borderRadius: BorderRadius.circular(8),
+                                boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4)],
+                              ),
+                              child: Text(
+                                _searchPinLabel ?? 'Lokasi',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                              ),
                             ),
-                            child: Text(
-                              _searchPinLabel ?? 'Lokasi',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          const Icon(Icons.location_on, color: AppColors.danger, size: 28),
-                        ],
+                            const Icon(Icons.location_on, color: AppColors.danger, size: 30),
+                          ],
+                        ),
                       ),
                     ),
 
@@ -1037,7 +1088,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
             ],
           ),
 
-          // 2. FLOATING SEARCH BAR (Pencarian Lokasi Desa/Wilayah & Petani/Sawah seperti Web GIS!)
+          // 2. FLOATING SEARCH BAR (Pencarian Toko, Tempat, Desa, Petani & Koordinat ala Google Maps)
           Positioned(
             top: 10,
             left: 12,
@@ -1054,7 +1105,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                     onChanged: _onSearchChanged,
                     style: const TextStyle(fontSize: 13.5),
                     decoration: InputDecoration(
-                      hintText: 'Cari lokasi, desa, nama petani, atau petak...',
+                      hintText: 'Cari toko, tempat, desa, petani, atau koordinat...',
                       hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                       prefixIcon: const Icon(Icons.search, color: AppColors.primaryDark, size: 21),
                       suffixIcon: _isSearching
@@ -1083,11 +1134,11 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                   ),
                 ),
 
-                // Dropdown Hasil Pencarian (Petak Sawah Neon + Lokasi Geocode Web)
+                // Dropdown Hasil Pencarian (Petak Sawah Neon + Toko/Tempat/Lokasi Geocode)
                 if (_showSearchDropdown && (_localMatches.isNotEmpty || _geocodeMatches.isNotEmpty))
                   Container(
                     margin: const EdgeInsets.only(top: 6),
-                    constraints: const BoxConstraints(maxHeight: 280),
+                    constraints: const BoxConstraints(maxHeight: 300),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(14),
@@ -1133,38 +1184,47 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                           const Padding(
                             padding: EdgeInsets.fromLTRB(14, 8, 14, 4),
                             child: Text(
-                              'LOKASI / WILAYAH / DESA',
+                              'TOKO / TEMPAT / LOKASI',
                               style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.accentBlue),
                             ),
                           ),
-                          ..._geocodeMatches.map((g) => ListTile(
-                                dense: true,
-                                leading: const Icon(Icons.place, color: AppColors.danger, size: 20),
-                                title: Text(
-                                  g['name']?.toString() ?? 'Lokasi',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                ),
-                                subtitle: Text(
-                                  (g['address']?.toString() ?? '').replaceAll('&bull;', '•'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                                ),
-                                onTap: () {
-                                  final lat = (g['lat'] as num?)?.toDouble();
-                                  final lng = (g['lng'] as num?)?.toDouble();
-                                  if (lat != null && lng != null) {
-                                    final target = LatLng(lat, lng);
-                                    setState(() {
-                                      _searchPinPos = target;
-                                      _searchPinLabel = g['name']?.toString() ?? 'Lokasi';
-                                      _showSearchDropdown = false;
-                                    });
-                                    _searchFocusNode.unfocus();
-                                    _mapController.move(target, 16.5);
-                                  }
-                                },
-                              )),
+                          ..._geocodeMatches.map((g) {
+                            final dist = g['distanceKm'];
+                            return ListTile(
+                              dense: true,
+                              leading: const Icon(Icons.place, color: AppColors.danger, size: 20),
+                              title: Text(
+                                g['name']?.toString() ?? 'Lokasi',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                              subtitle: Text(
+                                (g['address']?.toString() ?? '').replaceAll('&bull;', '•'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                              ),
+                              trailing: dist != null
+                                  ? Text(
+                                      '$dist km',
+                                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppColors.primaryDark),
+                                    )
+                                  : null,
+                              onTap: () {
+                                final lat = (g['lat'] as num?)?.toDouble();
+                                final lng = (g['lng'] as num?)?.toDouble();
+                                if (lat != null && lng != null) {
+                                  final target = LatLng(lat, lng);
+                                  setState(() {
+                                    _searchPinPos = target;
+                                    _searchPinLabel = g['name']?.toString() ?? 'Lokasi';
+                                    _showSearchDropdown = false;
+                                  });
+                                  _searchFocusNode.unfocus();
+                                  _mapController.move(target, 17.5);
+                                }
+                              },
+                            );
+                          }),
                         ],
                       ],
                     ),

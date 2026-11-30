@@ -9,9 +9,12 @@ on:
       - 'mobile/**'
       - '.github/workflows/build-apk.yml'
 
+permissions:
+  contents: write
+
 jobs:
   build:
-    name: Build Release APK
+    name: Build & Publish Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -30,6 +33,17 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Extract App Version from pubspec.yaml
+        id: version
+        run: |
+          FULL_VER=$(grep '^version:' mobile/pubspec.yaml | awk '{print $2}' | tr -d '\r')
+          VER_NAME=$(echo "$FULL_VER" | cut -d'+' -f1)
+          BUILD_NUM=$(echo "$FULL_VER" | cut -d'+' -f2)
+          echo "full_version=$FULL_VER" >> $GITHUB_OUTPUT
+          echo "version_name=$VER_NAME" >> $GITHUB_OUTPUT
+          echo "build_number=$BUILD_NUM" >> $GITHUB_OUTPUT
+          echo "tag=v${VER_NAME}-b${BUILD_NUM}" >> $GITHUB_OUTPUT
+
       - name: Install Dependencies
         run: |
           cd mobile
@@ -39,6 +53,7 @@ jobs:
         run: |
           cd mobile
           flutter build apk --release --no-tree-shake-icons
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/SGP-Lembeyan-Release.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -46,3 +61,29 @@ jobs:
           name: GIS-Pertanian-Lembeyan-Release-APK
           path: mobile/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
+
+      - name: Publish Public GitHub Release for In-App Auto-Update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          VER="${{ steps.version.outputs.version_name }}"
+          BUILD="${{ steps.version.outputs.build_number }}"
+          APK_PATH="mobile/build/app/outputs/flutter-apk/SGP-Lembeyan-Release.apk"
+          COMMIT_MSG=$(git log -1 --pretty=%B)
+          NOTES="Pembaruan resmi SGP Lembeyan Mobile v${VER} (Build ${BUILD}).
+
+          Perubahan terbaru:
+          - ${COMMIT_MSG}
+
+          Unduh langsung dari aplikasi atau klik aset SGP-Lembeyan-Release.apk di bawah ini."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" --clobber
+            gh release edit "$TAG" --title "SGP Lembeyan Mobile v${VER} (Build ${BUILD})" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" "$APK_PATH" \
+              --title "SGP Lembeyan Mobile v${VER} (Build ${BUILD})" \
+              --notes "$NOTES" \
+              --latest
+          fi

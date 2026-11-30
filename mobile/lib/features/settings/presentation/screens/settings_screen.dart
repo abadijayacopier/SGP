@@ -3,6 +3,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/auth_session_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/services/app_preferences_service.dart';
+import '../../../../core/services/app_update_service.dart';
 import '../../../../core/services/server_config_service.dart';
 import '../../../../core/services/sync_service.dart';
 import '../../../sync/presentation/screens/sync_screen.dart';
@@ -10,7 +11,7 @@ import '../../../about/presentation/screens/about_app_screen.dart';
 import '../../../auth/presentation/screens/unified_login_screen.dart';
 
 /// Halaman Pengaturan Terpusat SGP Lembeyan Mobile
-/// Mengatur: Biometrik Sidik Jari, Preferensi Peta GIS, Sinkronisasi & Server Neon, Tentang Aplikasi, dan Keluar Akun
+/// Mengatur: Biometrik Sidik Jari, Preferensi Peta GIS, Pembaruan Aplikasi OTA, Sinkronisasi Neon, Tentang Aplikasi, dan Keluar Akun
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -25,6 +26,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _showOwnerLabels = true;
   int _cachedPetaniCount = 0;
   int _pendingSurveyCount = 0;
+  String _installedVersionText = 'v1.1.0 (Build 2)';
+  bool _checkingUpdate = false;
 
   @override
   void initState() {
@@ -37,6 +40,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final bioEn = await BiometricAuthService.instance.isBiometricEnabled();
     final petaniCount = await SyncService.instance.getCachedPetaniCount();
     final pendingCount = await SyncService.instance.getPendingSurveyCount();
+    final ver = await AppUpdateService.instance.getInstalledVersion();
 
     if (mounted) {
       setState(() {
@@ -46,12 +50,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _showOwnerLabels = AppPreferencesService.instance.showOwnerLabels;
         _cachedPetaniCount = petaniCount;
         _pendingSurveyCount = pendingCount;
+        _installedVersionText = 'v${ver.versionName} (Build ${ver.buildNumber})';
       });
     }
   }
 
   String _layerLabel(String code) {
     switch (code) {
+      case 'google_roadmap':
+        return 'Google Maps (Jalan, Toko & Tempat)';
       case 'esri_satellite':
         return 'Satelit Esri World Imagery';
       case 'osm':
@@ -74,8 +81,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           children: [
             const Text('Layer Peta GIS Default', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 12),
-            _buildLayerOption(ctx, 'google_hybrid', 'Google Satelit Hybrid (Rekomendasi)', 'Resolusi tajam hingga zoom 20 + label desa/jalan'),
-            _buildLayerOption(ctx, 'esri_satellite', 'Satelit Esri World Imagery', 'Citra satelit murni tanpa nama jalan'),
+            _buildLayerOption(ctx, 'google_hybrid', 'Google Satelit Hybrid (Rekomendasi)', 'Citra satelit tajam + nama toko, jalan & desa'),
+            _buildLayerOption(ctx, 'google_roadmap', 'Google Maps (Jalan, Toko & Tempat)', 'Peta jalan & ikon tempat ala Google Maps'),
+            _buildLayerOption(ctx, 'esri_satellite', 'Satelit Esri World Imagery', 'Citra satelit murni tanpa teks nama jalan'),
             _buildLayerOption(ctx, 'osm', 'Peta Jalan OpenStreetMap', 'Peta vektor ringan & hemat kuota data'),
           ],
         ),
@@ -226,8 +234,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
 
           const SizedBox(height: 18),
-          _buildSectionTitle('DATABASE NEON & SINKRONISASI'),
+          _buildSectionTitle('PEMBARUAN & DATABASE NEON'),
           _buildCardWrapper([
+            ListTile(
+              leading: _buildIconBox(Icons.system_update_rounded, AppColors.primaryDark),
+              title: const Text('Cek Pembaruan Aplikasi', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+              subtitle: Text('Versi terpasang: $_installedVersionText • Update otomatis dalam aplikasi', style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+              trailing: _checkingUpdate
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary))
+                  : const Icon(Icons.download_for_offline_outlined, color: AppColors.primary),
+              onTap: _checkingUpdate
+                  ? null
+                  : () async {
+                      setState(() => _checkingUpdate = true);
+                      await AppUpdateService.instance.checkForUpdate(context, manual: true);
+                      if (mounted) setState(() => _checkingUpdate = false);
+                    },
+            ),
+            const Divider(height: 1, indent: 64),
             ListTile(
               leading: _buildIconBox(Icons.cloud_sync_outlined, const Color(0xFF0F766E)),
               title: const Text('Sinkronisasi & Konfigurasi Server', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),

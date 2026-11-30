@@ -4,6 +4,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/auth_session_service.dart';
 import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/services/sync_service.dart';
+import '../../../../core/services/app_update_service.dart';
 import '../../../dashboard/presentation/screens/gojek_style_home_screen.dart';
 import '../../../about/presentation/screens/about_app_screen.dart';
 
@@ -32,6 +33,11 @@ class _UnifiedLoginScreenState extends State<UnifiedLoginScreen> {
   void initState() {
     super.initState();
     _checkBiometricStatus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        AppUpdateService.instance.checkForUpdate(context);
+      }
+    });
   }
 
   Future<void> _checkBiometricStatus() async {
