@@ -22,7 +22,7 @@ class AppDatabase {
 
     return await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: _createDB,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -35,27 +35,27 @@ class AppDatabase {
               desa TEXT NOT NULL,
               komoditas TEXT NOT NULL,
               luas_ha REAL NOT NULL,
-              coordinates_json TEXT NOT NULL
+              coordinates_json TEXT NOT NULL,
+              detail_json TEXT
             )
           ''');
         }
         if (oldVersion < 3) {
-          // Hapus seluruh data seed/dummy lama agar 100% bersih dan sinkron dari Neon PostgreSQL
-          await db.delete(
-            'cached_petani',
-            where: "id LIKE 'petani-%'",
-          );
-          await db.delete(
-            'cached_lahan',
-            where: "id IN ('lahan-1', 'lahan-2', 'lahan-3')",
-          );
+          await db.delete('cached_petani', where: "id LIKE 'petani-%'");
+          await db.delete('cached_lahan', where: "id IN ('lahan-1', 'lahan-2', 'lahan-3')");
+        }
+        if (oldVersion < 4) {
+          try {
+            await db.execute('ALTER TABLE cached_lahan ADD COLUMN detail_json TEXT');
+          } catch (_) {
+            // Kolom sudah ada
+          }
         }
       },
     );
   }
 
   Future<void> _createDB(Database db, int version) async {
-    // Tabel 1: Antrean Survei Lapangan Offline (Petak Sawah & Batas Sempadan)
     await db.execute('''
       CREATE TABLE offline_surveys (
         id TEXT PRIMARY KEY,
@@ -82,7 +82,6 @@ class AppDatabase {
       )
     ''');
 
-    // Tabel 2: Cache Data Petani Real dari Neon PostgreSQL (/api/petani)
     await db.execute('''
       CREATE TABLE cached_petani (
         id TEXT PRIMARY KEY,
@@ -95,7 +94,6 @@ class AppDatabase {
       )
     ''');
 
-    // Tabel 3: Cache Poligon Lahan Real dari Neon PostgreSQL (/api/lahan)
     await db.execute('''
       CREATE TABLE cached_lahan (
         id TEXT PRIMARY KEY,
@@ -105,7 +103,8 @@ class AppDatabase {
         desa TEXT NOT NULL,
         komoditas TEXT NOT NULL,
         luas_ha REAL NOT NULL,
-        coordinates_json TEXT NOT NULL
+        coordinates_json TEXT NOT NULL,
+        detail_json TEXT
       )
     ''');
   }

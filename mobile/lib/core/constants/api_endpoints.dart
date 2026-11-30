@@ -18,7 +18,10 @@ class ApiEndpoints {
   static const String kasirPoktan = '$baseUrl/kasir-poktan';
   static const String distribusi = '$baseUrl/distribusi';
 
-  // Tile Satelit Esri World Imagery (Resolusi Tinggi Gratis Tanpa API Key)
+  // Tile Satelit Google Hybrid (Resolusi Tinggi hingga Zoom 20, sinkron dengan Web GIS)
+  static const String googleSatelliteHybridUrl =
+      'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}';
+  // Tile Satelit Esri World Imagery
   static const String esriSatelliteUrl =
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
   static const String openStreetMapUrl =

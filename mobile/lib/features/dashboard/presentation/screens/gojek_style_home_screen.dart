@@ -3,7 +3,6 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/services/sync_service.dart';
 import '../../../../core/services/auth_session_service.dart';
-import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/services/weather_service.dart';
 import '../../../gis_mapping/presentation/screens/field_map_screen.dart';
 import '../../../pupuk/presentation/screens/kartu_tani_screen.dart';
@@ -13,11 +12,10 @@ import '../../../jadwal_tanam/presentation/screens/jadwal_tanam_screen.dart';
 import '../../../pengajuan/presentation/screens/pengajuan_erdkk_screen.dart';
 import '../../../notifikasi/presentation/screens/notifikasi_screen.dart';
 import '../../../sync/presentation/screens/sync_screen.dart';
-import '../../../auth/presentation/screens/unified_login_screen.dart';
-import '../../../about/presentation/screens/about_app_screen.dart';
+import '../../../settings/presentation/screens/settings_screen.dart';
 
 /// Halaman Beranda Utama SGP Lembeyan Mobile
-/// 100% Real-Time Sinkron dengan Neon PostgreSQL + Cuaca Live & Rekomendasi Pemupukan + Biometrik Sidik Jari
+/// Rapi tanpa menu duplikat, dilengkapi Cuaca Live, Kuota Real Neon, Statistik Lahan Terpetakan, dan Pengaturan
 class GojekStyleHomeScreen extends StatefulWidget {
   const GojekStyleHomeScreen({super.key});
 
@@ -42,6 +40,10 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
   double _sisaOrganikKg = 0;
   int _totalAlokasiRecords = 0;
 
+  // Statistik Lahan Terpetakan Real (/api/lahan)
+  int _totalLahanMapped = 0;
+  double _totalLuasMappedHa = 0;
+
   @override
   void initState() {
     super.initState();
@@ -54,6 +56,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
       _loadWeather(useDeviceGps: useGpsForWeather),
       _loadRealNeonQuotas(),
       _loadNotifCounts(),
+      _loadLahanStats(),
     ]);
   }
 
@@ -82,6 +85,26 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
         final counts = res.data['counts'] as Map<String, dynamic>?;
         final total = (counts?['totalUnread'] as num?)?.toInt() ?? 0;
         if (mounted) setState(() => _unreadNotifCount = total);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadLahanStats() async {
+    try {
+      final res = await ApiClient.instance.get('/lahan');
+      if (res.statusCode == 200) {
+        final raw = res.data;
+        final List items = raw is List ? raw : (raw is Map && raw['data'] is List ? raw['data'] : []);
+        double totalHa = 0;
+        for (final item in items) {
+          totalHa += ((item as Map)['luasHa'] as num?)?.toDouble() ?? 0.0;
+        }
+        if (mounted) {
+          setState(() {
+            _totalLahanMapped = items.length;
+            _totalLuasMappedHa = totalHa;
+          });
+        }
       }
     } catch (_) {}
   }
@@ -157,157 +180,9 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
     return '${rounded.replaceAllMapped(reg, (m) => '${m[1]}.')} kg';
   }
 
-  Future<void> _showProfileOrLogin() async {
-    final user = AuthSessionService.instance.currentUser;
-    bool bioAvailable = await BiometricAuthService.instance.isBiometricAvailable();
-    bool bioEnabled = await BiometricAuthService.instance.isBiometricEnabled();
-
-    if (!mounted) return;
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: AppColors.primarySurface,
-                    radius: 26,
-                    child: Icon(
-                      user != null ? Icons.person : Icons.person_outline,
-                      color: AppColors.primaryDark,
-                      size: 30,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user != null ? user.name : 'Belum Masuk',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textMain),
-                        ),
-                        Text(
-                          user != null ? user.roleLabel : 'Masuk untuk akses penuh sistem e-RDKK',
-                          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                        ),
-                        if (user?.nik != null)
-                          Text(
-                            'NIK: ${user!.nik}',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primaryDark),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const Divider(height: 24),
-
-              // Pengaturan Sidik Jari Biometrik (jika sudah login & HP mendukung)
-              if (user != null)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  activeThumbColor: AppColors.primary,
-                  secondary: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: AppColors.primarySurface, borderRadius: BorderRadius.circular(10)),
-                    child: const Icon(Icons.fingerprint, color: AppColors.primary, size: 22),
-                  ),
-                  title: const Text('Login Sidik Jari (Biometrik)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  subtitle: Text(
-                    bioAvailable
-                        ? (bioEnabled ? 'Aktif untuk login cepat tanpa ketik ulang' : 'Aktifkan verifikasi sidik jari perangkat')
-                        : 'Sensor sidik jari tidak terdeteksi di HP ini',
-                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                  ),
-                  value: bioEnabled,
-                  onChanged: !bioAvailable
-                      ? null
-                      : (val) async {
-                          if (val) {
-                            final res = await BiometricAuthService.instance.enableBiometricForUser(user);
-                            if (res['success'] == true) {
-                              setSheetState(() => bioEnabled = true);
-                            }
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(res['message'] ?? ''),
-                                  backgroundColor: res['success'] == true ? AppColors.primary : AppColors.danger,
-                                ),
-                              );
-                            }
-                          } else {
-                            await BiometricAuthService.instance.disableBiometric();
-                            setSheetState(() => bioEnabled = false);
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Login Sidik Jari dinonaktifkan.')),
-                              );
-                            }
-                          }
-                        },
-                ),
-
-              // Link ke Halaman Khusus Tentang Aplikasi & Kontak Pengembang
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: AppColors.primarySurface, borderRadius: BorderRadius.circular(10)),
-                  child: const Icon(Icons.info_outline, color: AppColors.primary, size: 22),
-                ),
-                title: const Text('Tentang Aplikasi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                subtitle: const Text('Informasi Sistem & Pengembang BPP Lembeyan', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.textMuted),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen()));
-                },
-              ),
-
-              const SizedBox(height: 8),
-
-              if (user != null)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.logout, color: AppColors.danger),
-                  title: const Text('Keluar / Ganti Akun', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold)),
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    await AuthSessionService.instance.logout();
-                    if (mounted) {
-                      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const UnifiedLoginScreen()));
-                    }
-                  },
-                )
-              else
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const UnifiedLoginScreen()));
-                    },
-                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                    icon: const Icon(Icons.login),
-                    label: const Text('Masuk ke Sistem', style: TextStyle(fontWeight: FontWeight.bold)),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
+  void _openSettings() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))
+        .then((_) => _loadAllDashboardData());
   }
 
   void _showWeatherDetailSheet(WeatherInfo w) {
@@ -345,8 +220,6 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
               ],
             ),
             const SizedBox(height: 12),
-
-            // Card Kondisi Utama
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -403,10 +276,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                 ],
               ),
             ),
-
             const SizedBox(height: 16),
-
-            // Rekomendasi Pemupukan
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -436,8 +306,6 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                 ],
               ),
             ),
-
-            // Prakiraan 3 Hari
             if (w.prakiraan3Hari.isNotEmpty) ...[
               const SizedBox(height: 18),
               const Text('Prakiraan 3 Hari & Kelayakan Pemupukan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
@@ -447,10 +315,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                 return Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: AppColors.background,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(12)),
                   child: Row(
                     children: [
                       Icon(_weatherIconData(day['icon']?.toString() ?? ''), color: AppColors.primaryDark, size: 22),
@@ -483,8 +348,6 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                 );
               }),
             ],
-
-            // Tips Agronomis Petani
             if (w.tipsPetani.isNotEmpty) ...[
               const SizedBox(height: 14),
               const Text('Tips Agronomis BPP Lembeyan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
@@ -544,28 +407,28 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 1. TOP HEADER BAR & FLOATING SEARCH
+                // 1. TOP HEADER BAR & PENCARIAN PETANI
                 _buildTopSearchBar(user),
 
                 const SizedBox(height: 14),
 
-                // 2. WIDGET CUACA PERTANIAN LIVE & REKOMENDASI PEMUPUKAN (/api/cuaca)
+                // 2. WIDGET CUACA PERTANIAN LIVE & SARAN PEMUPUKAN
                 _buildLiveWeatherCard(),
 
                 const SizedBox(height: 14),
 
-                // 3. KARTU KUOTA PUPUK REAL NEON & KARTU TANI
+                // 3. KARTU KUOTA PUPUK REAL NEON
                 _buildNeonQuotaCard(user),
 
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
 
-                // 4. GRID 8 MENU LAYANAN 100% REAL NEON
+                // 4. GRID 8 MENU UTAMA RAPI (TERMASUK PENGATURAN, TANPA MENU DUPLIKAT)
                 _buildServiceGrid(user),
 
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
 
-                // 5. HERO BANNER PEMETAAN SAWAH SATELIT
-                _buildGisHeroBanner(),
+                // 5. RINGKASAN STATISTIK LAHAN TERPETAKAN & STATUS SINKRONISASI NEON
+                _buildNeonStatsCard(),
 
                 const SizedBox(height: 20),
               ],
@@ -586,7 +449,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
           Row(
             children: [
               InkWell(
-                onTap: _showProfileOrLogin,
+                onTap: _openSettings,
                 borderRadius: BorderRadius.circular(20),
                 child: Container(
                   width: 42,
@@ -610,11 +473,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                   children: [
                     Text(
                       user != null ? 'Halo, ${user.name}' : 'SGP Lembeyan Mobile',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textMain,
-                      ),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textMain),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -625,7 +484,6 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                   ],
                 ),
               ),
-              // Tombol Notifikasi Live
               IconButton(
                 icon: Badge(
                   isLabelVisible: _unreadNotifCount > 0,
@@ -638,7 +496,6 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                       .then((_) => _loadNotifCounts());
                 },
               ),
-              // Tombol Sinkronisasi Server
               IconButton(
                 icon: Badge(
                   isLabelVisible: _pendingSurveys > 0,
@@ -651,18 +508,14 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                   _loadAllDashboardData();
                 },
               ),
-              // Tombol Tentang Aplikasi
               IconButton(
-                icon: const Icon(Icons.info_outline, color: AppColors.textMain),
-                tooltip: 'Tentang Aplikasi',
-                onPressed: () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutAppScreen()));
-                },
+                icon: const Icon(Icons.settings_outlined, color: AppColors.textMain),
+                tooltip: 'Pengaturan',
+                onPressed: _openSettings,
               ),
             ],
           ),
           const SizedBox(height: 10),
-          // Floating Search Bar Input
           InkWell(
             onTap: () {
               Navigator.push(context, MaterialPageRoute(builder: (_) => const PetaniListScreen()));
@@ -734,9 +587,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
               children: [
                 Icon(Icons.cloud_off_outlined, color: AppColors.textMuted),
                 SizedBox(width: 10),
-                Expanded(
-                  child: Text('Cuaca live belum dimuat (ketuk untuk segarkan)', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                ),
+                Expanded(child: Text('Cuaca live belum dimuat (ketuk untuk segarkan)', style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
                 Icon(Icons.refresh, color: AppColors.primary, size: 18),
               ],
             ),
@@ -761,9 +612,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
             color: Colors.white,
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: AppColors.border),
-            boxShadow: const [
-              BoxShadow(color: Color(0x0A000000), blurRadius: 8, offset: Offset(0, 3)),
-            ],
+            boxShadow: const [BoxShadow(color: Color(0x0A000000), blurRadius: 8, offset: Offset(0, 3))],
           ),
           child: Column(
             children: [
@@ -771,10 +620,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFECFEFF),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                    decoration: BoxDecoration(color: const Color(0xFFECFEFF), borderRadius: BorderRadius.circular(14)),
                     child: Icon(_weatherIconData(w.icon), color: const Color(0xFF0F766E), size: 28),
                   ),
                   const SizedBox(width: 12),
@@ -819,11 +665,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(
-                      isTunda ? Icons.warning_amber_rounded : Icons.eco_outlined,
-                      size: 16,
-                      color: statusColor,
-                    ),
+                    Icon(isTunda ? Icons.warning_amber_rounded : Icons.eco_outlined, size: 16, color: statusColor),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -853,9 +695,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(20),
-          boxShadow: const [
-            BoxShadow(color: Color(0x0F000000), blurRadius: 10, offset: Offset(0, 4)),
-          ],
+          boxShadow: const [BoxShadow(color: Color(0x0F000000), blurRadius: 10, offset: Offset(0, 4))],
         ),
         child: Column(
           children: [
@@ -865,10 +705,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.primarySurface,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                    decoration: BoxDecoration(color: AppColors.primarySurface, borderRadius: BorderRadius.circular(12)),
                     child: const Icon(Icons.credit_card, color: AppColors.primaryDark, size: 22),
                   ),
                   const SizedBox(width: 12),
@@ -881,11 +718,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                             Flexible(
                               child: Text(
                                 isPetani ? 'KARTU TANI • ${user?.name}' : 'SISA KUOTA e-RDKK REAL',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.textMain,
-                                ),
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textMain),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -922,18 +755,13 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                     onTap: () {
                       Navigator.push(
                         context,
-                        MaterialPageRoute(
-                          builder: (_) => KartuTaniScreen(initialNik: isPetani ? user?.nik : null),
-                        ),
+                        MaterialPageRoute(builder: (_) => KartuTaniScreen(initialNik: isPetani ? user?.nik : null)),
                       );
                     },
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.primarySurface,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
+                      decoration: BoxDecoration(color: AppColors.primarySurface, borderRadius: BorderRadius.circular(8)),
                       child: const Text('Detail', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primaryDark)),
                     ),
                   ),
@@ -941,9 +769,8 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
               ),
             ),
 
-            // Kuota Ringkasan 3 Pupuk Real dari Neon
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: _quotaLoading
                   ? const Padding(
                       padding: EdgeInsets.symmetric(vertical: 8),
@@ -956,45 +783,6 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                         _buildQuotaItem('Organik', _quotaLoadedFromNeon ? _formatKg(_sisaOrganikKg) : '--', AppColors.accentBlue),
                       ],
                     ),
-            ),
-            const SizedBox(height: 14),
-
-            // Quick Actions Bar
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-              decoration: const BoxDecoration(
-                color: Color(0xFF047857),
-                borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _buildQuickAction(
-                    icon: Icons.qr_code,
-                    label: 'Kartu Tani',
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => KartuTaniScreen(initialNik: isPetani ? user?.nik : null)),
-                    ),
-                  ),
-                  _buildQuickAction(
-                    icon: Icons.receipt_long,
-                    label: 'Kuota & Tebus',
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RiwayatTebusScreen())),
-                  ),
-                  _buildQuickAction(
-                    icon: Icons.map,
-                    label: 'Ukur Sawah',
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FieldMapScreen()))
-                        .then((_) => _loadPendingSurveys()),
-                  ),
-                  _buildQuickAction(
-                    icon: Icons.assignment_outlined,
-                    label: 'Pengajuan',
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PengajuanErdkkScreen())),
-                  ),
-                ],
-              ),
             ),
           ],
         ),
@@ -1015,40 +803,19 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
     );
   }
 
-  Widget _buildQuickAction({
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Column(
-          children: [
-            Icon(icon, color: Colors.white, size: 20),
-            const SizedBox(height: 4),
-            Text(label, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // 8 Layanan Utama — 100% Terhubung Real ke Neon PostgreSQL
+  // 8 Layanan Utama — Ringkas, Rapi, Tidak Duplikat, dan Termasuk Pengaturan!
   Widget _buildServiceGrid(AuthUser? user) {
     final bool isPetani = user?.role == UserRole.petani;
 
     final services = [
       {'title': 'Peta Sawah', 'icon': Icons.map_outlined, 'color': AppColors.primary, 'screen': const FieldMapScreen()},
+      {'title': 'Daftar Petani', 'icon': Icons.groups_outlined, 'color': const Color(0xFF0D9488), 'screen': const PetaniListScreen()},
       {'title': 'Kartu Tani', 'icon': Icons.badge_outlined, 'color': const Color(0xFF047857), 'screen': KartuTaniScreen(initialNik: isPetani ? user?.nik : null)},
       {'title': 'Kuota & Tebus', 'icon': Icons.storefront_outlined, 'color': AppColors.accentAmber, 'screen': const RiwayatTebusScreen()},
-      {'title': 'Daftar Petani', 'icon': Icons.groups_outlined, 'color': const Color(0xFF0D9488), 'screen': const PetaniListScreen()},
       {'title': 'Pengajuan', 'icon': Icons.assignment_outlined, 'color': AppColors.accentBlue, 'screen': const PengajuanErdkkScreen()},
       {'title': 'Notifikasi', 'icon': Icons.notifications_active_outlined, 'color': const Color(0xFFD97706), 'screen': const NotifikasiScreen()},
       {'title': 'Jadwal Tanam', 'icon': Icons.event_note_outlined, 'color': const Color(0xFF16A34A), 'screen': const JadwalTanamScreen()},
-      {'title': 'Sinkron Data', 'icon': Icons.sync_outlined, 'color': const Color(0xFF475569), 'screen': const SyncScreen()},
+      {'title': 'Pengaturan', 'icon': Icons.settings_outlined, 'color': const Color(0xFF475569), 'screen': const SettingsScreen()},
     ];
 
     return Padding(
@@ -1058,9 +825,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(20),
-          boxShadow: const [
-            BoxShadow(color: Color(0x0D000000), blurRadius: 8, offset: Offset(0, 3)),
-          ],
+          boxShadow: const [BoxShadow(color: Color(0x0D000000), blurRadius: 8, offset: Offset(0, 3))],
         ),
         child: GridView.builder(
           shrinkWrap: true,
@@ -1112,61 +877,66 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
     );
   }
 
-  Widget _buildGisHeroBanner() {
+  Widget _buildNeonStatsCard() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: InkWell(
-        onTap: () {
-          Navigator.push(context, MaterialPageRoute(builder: (_) => const FieldMapScreen()))
-              .then((_) => _loadPendingSurveys());
-        },
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF047857), Color(0xFF065F46)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: const [
-              BoxShadow(color: Color(0x2A047857), blurRadius: 12, offset: Offset(0, 5)),
-            ],
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(50),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text(
-                        'Satelit GIS Resolusi Tinggi',
-                        style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Ukur Poligon Sawah & Sinkron ke Web',
-                      style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Petakan batas sempadan real-time langsung ke database Neon BPP Lembeyan.',
-                      style: TextStyle(color: Colors.white70, fontSize: 11),
-                    ),
+                    Icon(Icons.cloud_done_outlined, color: AppColors.primary, size: 18),
+                    SizedBox(width: 8),
+                    Text('Ringkasan Database Neon BPP', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
                   ],
                 ),
-              ),
-              const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 18),
-            ],
-          ),
+                InkWell(
+                  onTap: () {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const SyncScreen()))
+                        .then((_) => _loadAllDashboardData());
+                  },
+                  child: const Text('Sinkronkan', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _buildStatMiniBox('Petak Terpetakan', '$_totalLahanMapped petak', AppColors.primaryDark),
+                const SizedBox(width: 10),
+                _buildStatMiniBox('Total Luas GIS', '${_totalLuasMappedHa.toStringAsFixed(2)} Ha', AppColors.accentBlue),
+                const SizedBox(width: 10),
+                _buildStatMiniBox('Antrean Offline', '$_pendingSurveys survei', _pendingSurveys > 0 ? AppColors.accentAmber : AppColors.textMuted),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatMiniBox(String label, String value, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(12)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+            const SizedBox(height: 3),
+            Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
+          ],
         ),
       ),
     );
@@ -1186,15 +956,22 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
           setState(() => _currentNavIndex = index);
           if (index == 1) {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const FieldMapScreen()))
-                .then((_) => _loadPendingSurveys());
+                .then((_) {
+              if (mounted) setState(() => _currentNavIndex = 0);
+              _loadAllDashboardData();
+            });
           } else if (index == 2) {
             Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => KartuTaniScreen(initialNik: isPetani ? user?.nik : null)),
-            );
+            ).then((_) {
+              if (mounted) setState(() => _currentNavIndex = 0);
+            });
           } else if (index == 3) {
-            Navigator.push(context, MaterialPageRoute(builder: (_) => const SyncScreen()))
-                .then((_) => _loadAllDashboardData());
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())).then((_) {
+              if (mounted) setState(() => _currentNavIndex = 0);
+              _loadAllDashboardData();
+            });
           }
         },
         type: BottomNavigationBarType.fixed,
@@ -1207,7 +984,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
           BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: 'Beranda'),
           BottomNavigationBarItem(icon: Icon(Icons.map_outlined), activeIcon: Icon(Icons.map), label: 'Peta GIS'),
           BottomNavigationBarItem(icon: Icon(Icons.badge_outlined), activeIcon: Icon(Icons.badge), label: 'Kartu Tani'),
-          BottomNavigationBarItem(icon: Icon(Icons.sync_outlined), activeIcon: Icon(Icons.sync), label: 'Sinkron'),
+          BottomNavigationBarItem(icon: Icon(Icons.settings_outlined), activeIcon: Icon(Icons.settings), label: 'Pengaturan'),
         ],
       ),
     );

@@ -150,6 +150,7 @@ class SyncService {
                 'komoditas': l['komoditas']?.toString() ?? 'Padi',
                 'luas_ha': (l['luasHa'] as num?)?.toDouble() ?? 0.0,
                 'coordinates_json': coordsJson,
+                'detail_json': jsonEncode(l),
               });
             }
             await batchLahan.commit(noResult: true);

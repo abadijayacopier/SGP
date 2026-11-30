@@ -268,7 +268,13 @@ class _PetaniListScreenState extends State<PetaniListScreen> {
                       Navigator.pop(ctx);
                       Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (_) => const FieldMapScreen()),
+                        MaterialPageRoute(
+                          builder: (_) => FieldMapScreen(
+                            focusPetaniId: p['id']?.toString(),
+                            focusPetaniNik: p['nik']?.toString(),
+                            focusPetaniName: p['nama']?.toString(),
+                          ),
+                        ),
                       );
                     },
                     style: ElevatedButton.styleFrom(
