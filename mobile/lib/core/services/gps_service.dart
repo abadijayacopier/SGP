@@ -69,10 +69,10 @@ class GpsService {
   }
 
   /// Stream posisi bergerak (Continuous GPS High-Accuracy Watcher)
-  Stream<GpsPositionInfo> startLocationStream({int distanceFilter = 1}) {
-    const locationSettings = LocationSettings(
+  Stream<GpsPositionInfo> startLocationStream({int distanceFilter = 2}) {
+    final locationSettings = LocationSettings(
       accuracy: LocationAccuracy.bestForNavigation,
-      distanceFilter: 1, // trigger setiap gerak 1 meter
+      distanceFilter: distanceFilter,
     );
 
     return Geolocator.getPositionStream(locationSettings: locationSettings).map(

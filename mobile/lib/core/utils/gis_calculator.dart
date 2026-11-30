@@ -32,7 +32,7 @@ class GisCalculator {
       total += lngDiffRad * (2.0 + math.sin(lat1Rad) + math.sin(lat2Rad));
     }
 
-    total = total * earthRadiusMeters * earthRadiusMeters / 4.0;
+    total = total * earthRadiusMeters * earthRadiusMeters / 2.0;
     final double areaM2 = total.abs();
     final double areaHa = areaM2 / 10000.0;
 

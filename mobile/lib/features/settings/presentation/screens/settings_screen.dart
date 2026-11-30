@@ -234,14 +234,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 leading: _buildIconBox(Icons.manage_accounts_rounded, AppColors.primaryDark),
                 title: const Text('Manajemen User & Hak Akses', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 subtitle: Text(
-                  user.role == UserRole.admin
-                      ? 'Tambah, edit, reset kata sandi & hapus akun Admin, PPL, Poktan, Kios'
-                      : 'Lihat daftar akun petugas terdaftar (Edit khusus Admin Dinas)',
+                  user.hasPermission(AppPermissions.manajemenUser)
+                      ? 'Kelola akun petugas & atur pilihan hak akses per petugas'
+                      : 'Lihat daftar akun petugas terdaftar (Ubah khusus pemilik hak akses)',
                   style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
                 ),
                 trailing: const Icon(Icons.chevron_right, color: AppColors.textMuted),
                 onTap: () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagementScreen()));
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagementScreen()))
+                      .then((_) => _loadSettings());
                 },
               ),
             ],

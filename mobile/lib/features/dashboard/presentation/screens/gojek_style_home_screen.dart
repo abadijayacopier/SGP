@@ -58,12 +58,14 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
 
   Future<void> _loadAllDashboardData({bool useGpsForWeather = false}) async {
     await Future.wait([
+      AuthSessionService.instance.refreshCurrentUserPermissions(),
       _loadPendingSurveys(),
       _loadWeather(useDeviceGps: useGpsForWeather),
       _loadRealNeonQuotas(),
       _loadNotifCounts(),
       _loadLahanStats(),
     ]);
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadPendingSurveys() async {
@@ -809,20 +811,29 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
     );
   }
 
-  // 8 Layanan Utama — Ringkas, Rapi, Tidak Duplikat, dan Termasuk Pengaturan!
+  // Layanan Utama — Tersaring Dinamis Berdasarkan Hak Akses Per Petugas dari Neon
   Widget _buildServiceGrid(AuthUser? user) {
     final bool isPetani = user?.role == UserRole.petani;
+    bool can(String permKey) => user == null ? true : user.hasPermission(permKey);
 
-    final services = [
-      {'title': 'Peta Sawah', 'icon': Icons.map_outlined, 'color': AppColors.primary, 'screen': const FieldMapScreen()},
-      {'title': 'Daftar Petani', 'icon': Icons.groups_outlined, 'color': const Color(0xFF0D9488), 'screen': const PetaniListScreen()},
-      {'title': 'Kartu Tani', 'icon': Icons.badge_outlined, 'color': const Color(0xFF047857), 'screen': KartuTaniScreen(initialNik: isPetani ? user?.nik : null)},
-      {'title': 'Kuota & Tebus', 'icon': Icons.storefront_outlined, 'color': AppColors.accentAmber, 'screen': const RiwayatTebusScreen()},
-      {'title': 'Pengajuan', 'icon': Icons.assignment_outlined, 'color': AppColors.accentBlue, 'screen': const PengajuanErdkkScreen()},
-      {'title': 'Notifikasi', 'icon': Icons.notifications_active_outlined, 'color': const Color(0xFFD97706), 'screen': const NotifikasiScreen()},
-      {'title': 'Jadwal Tanam', 'icon': Icons.event_note_outlined, 'color': const Color(0xFF16A34A), 'screen': const JadwalTanamScreen()},
+    final allServices = <Map<String, dynamic>>[
+      if (can(AppPermissions.petaGis))
+        {'title': 'Peta Sawah', 'icon': Icons.map_outlined, 'color': AppColors.primary, 'screen': const FieldMapScreen()},
+      if (can(AppPermissions.daftarPetani))
+        {'title': 'Daftar Petani', 'icon': Icons.groups_outlined, 'color': const Color(0xFF0D9488), 'screen': const PetaniListScreen()},
+      if (can(AppPermissions.kartuTani))
+        {'title': 'Kartu Tani', 'icon': Icons.badge_outlined, 'color': const Color(0xFF047857), 'screen': KartuTaniScreen(initialNik: isPetani ? user?.nik : null)},
+      if (can(AppPermissions.kuotaTebus))
+        {'title': 'Kuota & Tebus', 'icon': Icons.storefront_outlined, 'color': AppColors.accentAmber, 'screen': const RiwayatTebusScreen()},
+      if (can(AppPermissions.pengajuanErdkk) || can(AppPermissions.verifikasiPpl) || can(AppPermissions.pengesahanDinas))
+        {'title': 'Pengajuan', 'icon': Icons.assignment_outlined, 'color': AppColors.accentBlue, 'screen': const PengajuanErdkkScreen()},
+      if (can(AppPermissions.notifikasi))
+        {'title': 'Notifikasi', 'icon': Icons.notifications_active_outlined, 'color': const Color(0xFFD97706), 'screen': const NotifikasiScreen()},
+      if (can(AppPermissions.jadwalTanam))
+        {'title': 'Jadwal Tanam', 'icon': Icons.event_note_outlined, 'color': const Color(0xFF16A34A), 'screen': const JadwalTanamScreen()},
       {'title': 'Pengaturan', 'icon': Icons.settings_outlined, 'color': const Color(0xFF475569), 'screen': const SettingsScreen()},
     ];
+    final services = allServices;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),

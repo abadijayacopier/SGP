@@ -5,30 +5,50 @@ import {
   generateAutoSignatureSvg,
   generateOfficialStampSvg,
 } from '@/lib/signature-utils';
+import {
+  getDefaultPermissionsForRole,
+  getUserPermissionsMap,
+  saveUserPermissions,
+  deleteUserPermissions,
+} from '@/lib/user-permissions';
 
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const role = searchParams.get('role');
+    const id = searchParams.get('id');
 
-    const whereClause: any = {
-      role: { not: 'PETANI' },
-    };
-    if (role && role !== 'SEMUA') {
+    const whereClause: any = id
+      ? { id }
+      : {
+          role: { not: 'PETANI' },
+        };
+    if (!id && role && role !== 'SEMUA') {
       whereClause.role = role;
     }
 
-    const users = await prisma.user.findMany({
-      where: whereClause,
-      orderBy: { createdAt: 'desc' },
-    });
+    const [users, permMap] = await Promise.all([
+      prisma.user.findMany({
+        where: whereClause,
+        orderBy: { createdAt: 'desc' },
+      }),
+      getUserPermissionsMap(),
+    ]);
 
-    const enrichedUsers = users.map((u) => ({
-      ...u,
-      nip: u.nip || getDefaultNipForRole(u.role, u.username),
-      signatureUrl: u.signatureUrl || generateAutoSignatureSvg(u.name),
-      stampUrl: u.stampUrl || generateOfficialStampSvg(u.role, u.kiosName || u.wilayah || ''),
-    }));
+    const enrichedUsers = users.map((u) => {
+      const hasCustom = Array.isArray(permMap[u.id]);
+      const permissions = hasCustom
+        ? permMap[u.id]
+        : getDefaultPermissionsForRole(u.role);
+      return {
+        ...u,
+        nip: u.nip || getDefaultNipForRole(u.role, u.username),
+        signatureUrl: u.signatureUrl || generateAutoSignatureSvg(u.name),
+        stampUrl: u.stampUrl || generateOfficialStampSvg(u.role, u.kiosName || u.wilayah || ''),
+        permissions,
+        isCustomPermissions: hasCustom,
+      };
+    });
 
     return NextResponse.json({ success: true, data: enrichedUsers });
   } catch (error: any) {
@@ -39,7 +59,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { username, name, role, phone, email, wilayah, kiosName, poktanId, nip, password } = body;
+    const { username, name, role, phone, email, wilayah, kiosName, poktanId, nip, password, permissions } = body;
 
     if (!username || !name || !role) {
       return NextResponse.json(
@@ -121,7 +141,24 @@ export async function POST(req: Request) {
       }
     }
 
-    return NextResponse.json({ success: true, data: created }, { status: 201 });
+    let savedPermissions = getDefaultPermissionsForRole(role);
+    let isCustomPermissions = false;
+    if (Array.isArray(permissions)) {
+      savedPermissions = await saveUserPermissions(created.id, permissions, created.username);
+      isCustomPermissions = true;
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          ...created,
+          permissions: savedPermissions,
+          isCustomPermissions,
+        },
+      },
+      { status: 201 }
+    );
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
@@ -130,17 +167,64 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   try {
     const body = await req.json();
-    const { id, username, name, role, phone, email, wilayah, kiosName, poktanId, nip, password } = body;
+    const {
+      id,
+      username,
+      name,
+      role,
+      phone,
+      email,
+      wilayah,
+      kiosName,
+      poktanId,
+      nip,
+      password,
+      permissions,
+      resetPermissionsToDefault,
+    } = body;
 
     if (!id) {
       return NextResponse.json({ success: false, error: 'ID User wajib disertakan' }, { status: 400 });
     }
 
     const existingUser = await prisma.user.findUnique({ where: { id } });
-    const oldName = existingUser?.name;
-    const cleanUsername = username ? username.trim() : existingUser?.username;
+    if (!existingUser) {
+      return NextResponse.json({ success: false, error: 'User tidak ditemukan' }, { status: 404 });
+    }
 
-    if (cleanUsername && existingUser && cleanUsername !== existingUser.username) {
+    // Jika request hanya mengatur hak akses per petugas (tanpa mengubah profil)
+    const isPermissionsOnlyUpdate =
+      (Array.isArray(permissions) || resetPermissionsToDefault === true) &&
+      username === undefined &&
+      name === undefined &&
+      role === undefined &&
+      password === undefined;
+
+    if (isPermissionsOnlyUpdate) {
+      let effectivePermissions: string[];
+      let isCustom = false;
+      if (resetPermissionsToDefault === true) {
+        await deleteUserPermissions(id);
+        effectivePermissions = getDefaultPermissionsForRole(existingUser.role);
+      } else {
+        effectivePermissions = await saveUserPermissions(id, permissions, existingUser.username);
+        isCustom = true;
+      }
+      return NextResponse.json({
+        success: true,
+        data: {
+          ...existingUser,
+          permissions: effectivePermissions,
+          isCustomPermissions: isCustom,
+        },
+        message: 'Hak akses petugas berhasil diperbarui!',
+      });
+    }
+
+    const oldName = existingUser.name;
+    const cleanUsername = username ? username.trim() : existingUser.username;
+
+    if (cleanUsername && cleanUsername !== existingUser.username) {
       const duplicate = await prisma.user.findUnique({ where: { username: cleanUsername } });
       if (duplicate && duplicate.id !== id) {
         return NextResponse.json(
@@ -154,25 +238,27 @@ export async function PATCH(req: Request) {
       where: { id },
       data: {
         ...(cleanUsername ? { username: cleanUsername } : {}),
-        name,
-        role,
+        ...(name !== undefined ? { name } : {}),
+        ...(role !== undefined ? { role } : {}),
         ...(nip !== undefined ? { nip: nip ? nip.trim() : null } : {}),
-        phone: phone || null,
-        email: email || null,
-        wilayah: wilayah || null,
-        kiosName: kiosName || null,
-        poktanId: poktanId || null,
+        ...(phone !== undefined ? { phone: phone || null } : {}),
+        ...(email !== undefined ? { email: email || null } : {}),
+        ...(wilayah !== undefined ? { wilayah: wilayah || null } : {}),
+        ...(kiosName !== undefined ? { kiosName: kiosName || null } : {}),
+        ...(poktanId !== undefined ? { poktanId: poktanId || null } : {}),
         ...(password && password.trim() ? { password: password.trim() } : {}),
       },
     });
 
+    if (resetPermissionsToDefault === true) {
+      await deleteUserPermissions(id);
+    } else if (Array.isArray(permissions)) {
+      await saveUserPermissions(id, permissions, updated.username);
+    }
+
     // Sinkronkan nama baru ke dokumen verifikasi / poktan / kios / petani terkait
     if (name) {
       if (updated.role === 'PPL') {
-        await prisma.user.updateMany({
-          where: { role: 'PPL' },
-          data: { name },
-        });
         await prisma.pengajuanLahan.updateMany({
           where: {
             OR: [{ status: 'DIVERIFIKASI_PPL' }, { diverifikasiOleh: { not: null } }],
@@ -192,7 +278,7 @@ export async function PATCH(req: Request) {
           data: { ketua: name },
         });
       } else if (updated.role === 'KIOS') {
-        const oldKiosName = existingUser?.kiosName;
+        const oldKiosName = existingUser.kiosName;
         const newKiosName = updated.kiosName || 'CV. BUMI SUBUR';
         if (oldKiosName && newKiosName && oldKiosName !== newKiosName) {
           await prisma.stokKios.updateMany({
@@ -224,7 +310,20 @@ export async function PATCH(req: Request) {
       }
     }
 
-    return NextResponse.json({ success: true, data: updated });
+    const permMap = await getUserPermissionsMap();
+    const hasCustom = Array.isArray(permMap[updated.id]);
+    const effectivePermissions = hasCustom
+      ? permMap[updated.id]
+      : getDefaultPermissionsForRole(updated.role);
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        ...updated,
+        permissions: effectivePermissions,
+        isCustomPermissions: hasCustom,
+      },
+    });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
@@ -251,6 +350,7 @@ export async function DELETE(req: Request) {
       );
     }
 
+    await deleteUserPermissions(id);
     await prisma.user.delete({ where: { id } });
     return NextResponse.json({ success: true, message: 'Akun pengguna berhasil dihapus' });
   } catch (error: any) {

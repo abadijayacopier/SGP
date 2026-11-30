@@ -1161,9 +1161,12 @@ class _PengajuanErdkkScreenState extends State<PengajuanErdkkScreen> {
   Widget build(BuildContext context) {
     final user = AuthSessionService.instance.currentUser;
     final role = user?.role ?? UserRole.guest;
-    final canVerifyPpl = role == UserRole.ppl || role == UserRole.admin;
-    final canApproveDinas = role == UserRole.admin;
-    final canDelete = role == UserRole.admin || role == UserRole.poktan;
+    final canCreatePengajuan = user?.hasPermission(AppPermissions.pengajuanErdkk) ?? true;
+    final canVerifyPpl = user?.hasPermission(AppPermissions.verifikasiPpl) ??
+        (role == UserRole.ppl || role == UserRole.admin);
+    final canApproveDinas =
+        user?.hasPermission(AppPermissions.pengesahanDinas) ?? (role == UserRole.admin);
+    final canDelete = canApproveDinas || role == UserRole.poktan;
     final visibleItems = _filteredItems;
 
     return Scaffold(
@@ -1176,13 +1179,15 @@ class _PengajuanErdkkScreenState extends State<PengajuanErdkkScreen> {
           IconButton(icon: const Icon(Icons.refresh), onPressed: _fetchPengajuan),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openCreatePengajuanSheet,
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add_circle_outline_rounded),
-        label: const Text('Ajukan e-RDKK', style: TextStyle(fontWeight: FontWeight.bold)),
-      ),
+      floatingActionButton: canCreatePengajuan
+          ? FloatingActionButton.extended(
+              onPressed: _openCreatePengajuanSheet,
+              backgroundColor: AppColors.primaryDark,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add_circle_outline_rounded),
+              label: const Text('Ajukan e-RDKK', style: TextStyle(fontWeight: FontWeight.bold)),
+            )
+          : null,
       body: Column(
         children: [
           // Search & Filter Status

@@ -14,6 +14,161 @@ enum UserRole {
   guest,
 }
 
+class AppPermissionDef {
+  final String key;
+  final String title;
+  final String subtitle;
+  final String group; // 'OPERASIONAL' atau 'OTORITAS'
+
+  const AppPermissionDef({
+    required this.key,
+    required this.title,
+    required this.subtitle,
+    required this.group,
+  });
+}
+
+/// Katalog Hak Akses Granular Per Petugas (Sinkron 1:1 dengan Neon PostgreSQL /api/users)
+class AppPermissions {
+  static const String petaGis = 'peta_gis';
+  static const String daftarPetani = 'daftar_petani';
+  static const String kartuTani = 'kartu_tani';
+  static const String kuotaTebus = 'kuota_tebus';
+  static const String pengajuanErdkk = 'pengajuan_erdkk';
+  static const String verifikasiPpl = 'verifikasi_ppl';
+  static const String pengesahanDinas = 'pengesahan_dinas';
+  static const String jadwalTanam = 'jadwal_tanam';
+  static const String notifikasi = 'notifikasi';
+  static const String manajemenUser = 'manajemen_user';
+
+  static const List<AppPermissionDef> catalog = [
+    AppPermissionDef(
+      key: petaGis,
+      title: 'Peta Sawah & Pemetaan GIS',
+      subtitle: 'Akses peta satelit, ukur poligon ketuk & pemetaan berjalan GPS',
+      group: 'OPERASIONAL',
+    ),
+    AppPermissionDef(
+      key: daftarPetani,
+      title: 'Daftar Petani & Poktan',
+      subtitle: 'Lihat, cari data petani e-RDKK dan fokus petak sawah',
+      group: 'OPERASIONAL',
+    ),
+    AppPermissionDef(
+      key: kartuTani,
+      title: 'Kartu Tani Digital',
+      subtitle: 'Cek Kartu Tani, sisa kuota dan QR Code petani',
+      group: 'OPERASIONAL',
+    ),
+    AppPermissionDef(
+      key: kuotaTebus,
+      title: 'Kuota Pupuk & Kasir Penebusan',
+      subtitle: 'Proses penebusan pupuk bersubsidi kios & cetak nota thermal',
+      group: 'OPERASIONAL',
+    ),
+    AppPermissionDef(
+      key: pengajuanErdkk,
+      title: 'Input Pengajuan e-RDKK Baru',
+      subtitle: 'Ajukan usulan kuota pupuk e-RDKK baru ke Neon PostgreSQL',
+      group: 'OPERASIONAL',
+    ),
+    AppPermissionDef(
+      key: jadwalTanam,
+      title: 'Jadwal & Catatan Tanam',
+      subtitle: 'Kelola logbook benih, pemupukan & penyemprotan per petani',
+      group: 'OPERASIONAL',
+    ),
+    AppPermissionDef(
+      key: notifikasi,
+      title: 'Notifikasi & Peringatan BPP',
+      subtitle: 'Lihat pemberitahuan verifikasi dan aktivitas lapangan',
+      group: 'OPERASIONAL',
+    ),
+    AppPermissionDef(
+      key: verifikasiPpl,
+      title: 'Verifikasi Berkas e-RDKK (PPL)',
+      subtitle: 'Menyetujui atau menolak tahap verifikasi PPL lapangan',
+      group: 'OTORITAS',
+    ),
+    AppPermissionDef(
+      key: pengesahanDinas,
+      title: 'Pengesahan SK Kuota (Admin Dinas)',
+      subtitle: 'Mengesahkan SK kuota pupuk & menerbitkan alokasi otomatis',
+      group: 'OTORITAS',
+    ),
+    AppPermissionDef(
+      key: manajemenUser,
+      title: 'Manajemen User & Hak Akses',
+      subtitle: 'Tambah, edit, hapus akun petugas & atur hak akses per petugas',
+      group: 'OTORITAS',
+    ),
+  ];
+
+  static List<String> allKeys() => catalog.map((e) => e.key).toList();
+
+  static List<String> defaultForRoleCode(String roleCode) {
+    final r = roleCode.toUpperCase();
+    if (r.contains('ADMIN') || r.contains('DINAS')) {
+      return allKeys();
+    }
+    if (r.contains('PPL') || r.contains('SURVEYOR')) {
+      return [
+        petaGis,
+        daftarPetani,
+        kartuTani,
+        kuotaTebus,
+        pengajuanErdkk,
+        verifikasiPpl,
+        jadwalTanam,
+        notifikasi,
+      ];
+    }
+    if (r.contains('POKTAN')) {
+      return [
+        petaGis,
+        daftarPetani,
+        kartuTani,
+        kuotaTebus,
+        pengajuanErdkk,
+        jadwalTanam,
+        notifikasi,
+      ];
+    }
+    if (r.contains('KIOS')) {
+      return [
+        daftarPetani,
+        kartuTani,
+        kuotaTebus,
+        notifikasi,
+      ];
+    }
+    return [
+      petaGis,
+      kartuTani,
+      kuotaTebus,
+      pengajuanErdkk,
+      jadwalTanam,
+      notifikasi,
+    ];
+  }
+
+  static List<String> defaultForRole(UserRole role) {
+    switch (role) {
+      case UserRole.admin:
+        return defaultForRoleCode('ADMIN_DINAS');
+      case UserRole.ppl:
+        return defaultForRoleCode('PPL');
+      case UserRole.poktan:
+        return defaultForRoleCode('POKTAN');
+      case UserRole.kios:
+        return defaultForRoleCode('KIOS');
+      case UserRole.petani:
+      case UserRole.guest:
+        return defaultForRoleCode('PETANI');
+    }
+  }
+}
+
 class AuthUser {
   final String id;
   final String name;
@@ -27,6 +182,7 @@ class AuthUser {
   final String? poktanName;
   final String? kiosName;
   final double? totalLuasLahan;
+  final List<String> permissions;
 
   AuthUser({
     required this.id,
@@ -41,7 +197,33 @@ class AuthUser {
     this.poktanName,
     this.kiosName,
     this.totalLuasLahan,
-  });
+    List<String>? permissions,
+  }) : permissions = permissions ?? AppPermissions.defaultForRole(role);
+
+  bool hasPermission(String permissionKey) {
+    if (username == 'admin' && permissionKey == AppPermissions.manajemenUser) {
+      return true;
+    }
+    return permissions.contains(permissionKey);
+  }
+
+  AuthUser copyWith({List<String>? permissions}) {
+    return AuthUser(
+      id: id,
+      name: name,
+      username: username,
+      role: role,
+      roleLabel: roleLabel,
+      nik: nik,
+      phone: phone,
+      desa: desa,
+      poktanId: poktanId,
+      poktanName: poktanName,
+      kiosName: kiosName,
+      totalLuasLahan: totalLuasLahan,
+      permissions: permissions ?? this.permissions,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -56,6 +238,7 @@ class AuthUser {
         'poktanName': poktanName,
         'kiosName': kiosName,
         'totalLuasLahan': totalLuasLahan,
+        'permissions': permissions,
       };
 
   factory AuthUser.fromJson(Map<String, dynamic> json) {
@@ -73,6 +256,11 @@ class AuthUser {
       r = UserRole.kios;
     }
 
+    List<String>? perms;
+    if (json['permissions'] is List) {
+      perms = (json['permissions'] as List).map((e) => e.toString()).toList();
+    }
+
     return AuthUser(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
@@ -86,12 +274,13 @@ class AuthUser {
       poktanName: json['poktanName']?.toString(),
       kiosName: json['kiosName']?.toString(),
       totalLuasLahan: (json['totalLuasLahan'] as num?)?.toDouble(),
+      permissions: perms ?? AppPermissions.defaultForRole(r),
     );
   }
 }
 
 /// Layanan Autentikasi Real-Time ke Neon PostgreSQL (https://bpplembeyan.vercel.app/api)
-/// Tanpa akun dummy palsu — seluruh validasi langsung ke server BPP Lembeyan.
+/// Tanpa akun dummy palsu — seluruh validasi & hak akses per petugas sinkron langsung ke server BPP Lembeyan.
 class AuthSessionService {
   static final AuthSessionService instance = AuthSessionService._();
   AuthSessionService._();
@@ -126,6 +315,26 @@ class AuthSessionService {
 
   Future<void> restoreBiometricSession(AuthUser user) async {
     await _saveUser(user);
+    await refreshCurrentUserPermissions();
+  }
+
+  /// Segarkan hak akses per petugas secara live dari Neon PostgreSQL (/api/users?id=...)
+  Future<void> refreshCurrentUserPermissions() async {
+    final u = _currentUser;
+    if (u == null || u.role == UserRole.petani || u.id.isEmpty) return;
+    try {
+      final res = await ApiClient.instance.get('/users', queryParameters: {'id': u.id});
+      if (res.statusCode == 200 && res.data is Map && res.data['data'] is List) {
+        final list = res.data['data'] as List;
+        if (list.isNotEmpty) {
+          final first = list.first as Map;
+          if (first['permissions'] is List) {
+            final latestPerms = (first['permissions'] as List).map((e) => e.toString()).toList();
+            await _saveUser(u.copyWith(permissions: latestPerms));
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   /// 1. Login Khusus Petani (Cek 16 Digit NIK KTP Real di Neon PostgreSQL)
@@ -135,7 +344,6 @@ class AuthSessionService {
       return {'success': false, 'message': 'Masukkan minimal 8 hingga 16 digit NIK terdaftar.'};
     }
 
-    // Autentikasi Real-Time ke Neon PostgreSQL melalui /api/auth/login-petani
     try {
       final res = await ApiClient.instance.post(
         '/auth/login-petani',
@@ -144,7 +352,6 @@ class AuthSessionService {
       if (res.data != null && res.data['success'] == true) {
         final data = (res.data['data'] ?? res.data['user'] ?? {}) as Map<String, dynamic>;
 
-        // Lengkapi detail Poktan, Desa & Luas Lahan langsung dari /api/cek-kuota
         String? desa = data['desa']?.toString();
         String? poktanName = data['poktanName']?.toString();
         double? luasHa = (data['totalLuasLahan'] as num?)?.toDouble();
@@ -173,6 +380,7 @@ class AuthSessionService {
           poktanName: poktanName,
           phone: data['phone']?.toString() ?? data['telepon']?.toString(),
           totalLuasLahan: luasHa,
+          permissions: AppPermissions.defaultForRole(UserRole.petani),
         );
         await _saveUser(authUser);
         return {'success': true, 'user': authUser};
@@ -212,6 +420,7 @@ class AuthSessionService {
           poktanId: row['poktan_id'] as String,
           poktanName: row['poktan_nama'] as String,
           totalLuasLahan: (row['luas_lahan'] as num?)?.toDouble() ?? 0.0,
+          permissions: AppPermissions.defaultForRole(UserRole.petani),
         );
         await _saveUser(authUser);
         return {'success': true, 'user': authUser, 'offline': true};
@@ -252,6 +461,11 @@ class AuthSessionService {
           r = UserRole.kios;
         }
 
+        List<String>? perms;
+        if (data['permissions'] is List) {
+          perms = (data['permissions'] as List).map((e) => e.toString()).toList();
+        }
+
         final authUser = AuthUser(
           id: data['id']?.toString() ?? u,
           name: data['name']?.toString() ?? u,
@@ -262,6 +476,7 @@ class AuthSessionService {
           desa: data['wilayah']?.toString() ?? data['desa']?.toString(),
           poktanId: data['poktanId']?.toString(),
           kiosName: data['kiosName']?.toString(),
+          permissions: perms ?? AppPermissions.defaultForRole(r),
         );
         await _saveUser(authUser);
         return {'success': true, 'user': authUser};

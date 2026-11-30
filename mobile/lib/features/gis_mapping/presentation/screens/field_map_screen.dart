@@ -14,6 +14,7 @@ import '../../../../core/services/auth_session_service.dart';
 import '../../../../core/services/app_preferences_service.dart';
 import '../../../../core/services/sync_service.dart';
 import '../../../../core/database/app_database.dart';
+import '../../../../core/utils/gis_calculator.dart';
 import '../../../pupuk/presentation/screens/kartu_tani_screen.dart';
 import '../../providers/survey_provider.dart';
 
@@ -25,13 +26,12 @@ enum MapLayerType {
 }
 
 /// Layar Peta Spasial GIS Interaktif BPP Lembeyan
-/// Fitur lengkap setara Web GIS:
-/// - Google Satelit Hybrid resolusi tinggi (hingga zoom 20 tanpa blank tile)
+/// Fitur lengkap setara Web GIS + Pemetaan Berjalan GPS:
+/// - Google Satelit Hybrid & Roadmap resolusi tinggi (hingga zoom 20)
 /// - Pencarian Lokasi Wilayah (/api/geocode) & Pencarian Petani/Sawah Neon
 /// - Label nama pemilik & luas di atas setiap poligon sawah
-/// - Klik poligon/label -> Detail Petak Sawah lengkap (Pemilik, NIK, Luas, Komoditas, Batas, Kartu Tani)
-/// - Deep-link fokus otomatis ke sawah petani tertentu dari halaman Daftar Petani
-/// - Mode Jelajah vs Mode Ukur Poligon Sawah (anti salah klik patok)
+/// - Klik poligon/label -> Detail Petak Sawah lengkap
+/// - Mode Jelajah, Mode Ukur Ketuk Peta, dan Mode Pemetaan Berjalan Mengikuti Petugas (Live GPS Track)
 class FieldMapScreen extends ConsumerStatefulWidget {
   final String? focusPetaniId;
   final String? focusPetaniNik;
@@ -54,12 +54,20 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
 
+  StreamSubscription<GpsPositionInfo>? _gpsSubscription;
   LatLng? _currentGpsPos;
   double _gpsAccuracy = 0.0;
+  double _gpsSpeedKmh = 0.0;
+  double _distanceFromLastPoint = 0.0;
+
   MapLayerType _currentLayer = MapLayerType.googleHybrid;
   bool _showRegisteredLahan = true;
   bool _showOwnerLabels = true;
   bool _isMeasuringMode = false;
+  bool _isWalkMode = false; // false = Ketuk Peta, true = Pemetaan Berjalan Mengikuti Petugas
+  bool _isWalkRecording = false;
+  bool _isFollowingOfficer = false;
+  double _walkMinDistanceMeters = 5.0; // Interval jarak rekam otomatis (3m / 5m / 10m)
   bool _isLoadingLahan = true;
 
   List<Map<String, dynamic>> _registeredLahan = [];
@@ -82,6 +90,8 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
       (widget.focusPetaniNik != null && widget.focusPetaniNik!.isNotEmpty) ||
       (widget.focusPetaniName != null && widget.focusPetaniName!.isNotEmpty);
 
+  bool get _isGpsAccurateForWalk => _gpsAccuracy > 0 && _gpsAccuracy <= 25.0;
+
   @override
   void initState() {
     super.initState();
@@ -93,6 +103,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
 
   @override
   void dispose() {
+    _gpsSubscription?.cancel();
     _searchDebounce?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -130,11 +141,189 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
       setState(() {
         _currentGpsPos = pos.position;
         _gpsAccuracy = pos.accuracyMeters;
+        _gpsSpeedKmh = (pos.speed.isFinite && pos.speed > 0) ? (pos.speed * 3.6) : 0.0;
       });
       if (moveCamera) {
         _mapController.move(pos.position, 17.5);
       }
     }
+  }
+
+  /// Mulai aliran GPS presisi tinggi untuk mengikuti pergerakan petugas & merekam titik poligon
+  Future<bool> _ensureLiveGpsStream() async {
+    final hasPerm = await _gpsService.checkAndRequestPermission();
+    if (!hasPerm) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Aktifkan GPS dan izinkan lokasi presisi tinggi agar peta dapat mengikuti langkah petugas.'),
+            backgroundColor: AppColors.danger,
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+      return false;
+    }
+
+    if (_gpsSubscription != null) return true;
+
+    _gpsSubscription = _gpsService.startLocationStream(distanceFilter: 1).listen(
+      (GpsPositionInfo info) {
+        if (!mounted) return;
+        final survey = ref.read(surveyProvider);
+        double distFromLast = 0.0;
+        if (survey.points.isNotEmpty) {
+          distFromLast = GisCalculator.calculateDistanceMeters(survey.points.last, info.position);
+        }
+
+        setState(() {
+          _currentGpsPos = info.position;
+          _gpsAccuracy = info.accuracyMeters;
+          _gpsSpeedKmh = (info.speed.isFinite && info.speed > 0) ? (info.speed * 3.6) : 0.0;
+          _distanceFromLastPoint = distFromLast;
+        });
+
+        // Ikuti posisi petugas secara otomatis di tengah peta
+        if (_isFollowingOfficer) {
+          final currentZoom = _mapController.camera.zoom;
+          _mapController.move(info.position, currentZoom < 17.8 ? 18.5 : currentZoom);
+        }
+
+        // Rekam otomatis titik patok saat mode Pemetaan Berjalan aktif
+        if (_isMeasuringMode && _isWalkMode && _isWalkRecording) {
+          final notifier = ref.read(surveyProvider.notifier);
+          if (survey.points.isEmpty) {
+            if (info.accuracyMeters <= 35.0) {
+              HapticFeedback.mediumImpact();
+              notifier.addPoint(info.position);
+              if (mounted) setState(() => _distanceFromLastPoint = 0.0);
+            }
+          } else if (info.accuracyMeters <= 25.0 && distFromLast >= _walkMinDistanceMeters) {
+            HapticFeedback.lightImpact();
+            notifier.addPoint(info.position);
+            if (mounted) setState(() => _distanceFromLastPoint = 0.0);
+          }
+        }
+      },
+      onError: (_) {},
+    );
+    return true;
+  }
+
+  void _stopLiveGpsStreamIfIdle() {
+    if (!_isFollowingOfficer && !_isWalkRecording) {
+      _gpsSubscription?.cancel();
+      _gpsSubscription = null;
+    }
+  }
+
+  Future<void> _toggleFollowOfficer() async {
+    if (_isFollowingOfficer) {
+      setState(() => _isFollowingOfficer = false);
+      _stopLiveGpsStreamIfIdle();
+      return;
+    }
+    final ok = await _ensureLiveGpsStream();
+    if (!ok || !mounted) return;
+    setState(() => _isFollowingOfficer = true);
+    if (_currentGpsPos != null) {
+      _mapController.move(_currentGpsPos!, 18.5);
+    } else {
+      await _initGps(moveCamera: true);
+    }
+  }
+
+  Future<void> _enterWalkMappingMode({bool autoStartRecording = false}) async {
+    final ok = await _ensureLiveGpsStream();
+    if (!ok || !mounted) return;
+
+    final notifier = ref.read(surveyProvider.notifier);
+    if (!ref.read(surveyProvider).isWalkTracking) {
+      notifier.toggleWalkTracking();
+    }
+
+    setState(() {
+      _isMeasuringMode = true;
+      _isWalkMode = true;
+      _isFollowingOfficer = true;
+      _isWalkRecording = autoStartRecording;
+    });
+
+    if (_currentGpsPos != null) {
+      _mapController.move(_currentGpsPos!, 18.8);
+      if (autoStartRecording && ref.read(surveyProvider).points.isEmpty) {
+        HapticFeedback.mediumImpact();
+        notifier.addPoint(_currentGpsPos!);
+      }
+    } else {
+      _initGps(moveCamera: true);
+    }
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            autoStartRecording
+                ? 'Pemetaan Berjalan aktif! Berjalanlah mengelilingi pematang sawah — titik terekam otomatis tiap ${_walkMinDistanceMeters.toInt()}m.'
+                : 'Mode Pemetaan Berjalan siap. Berdiri di sudut awal sawah lalu ketuk "Mulai Jalan Rekam".',
+          ),
+          backgroundColor: AppColors.primaryDark,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
+  }
+
+  Future<void> _toggleWalkRecording() async {
+    if (_isWalkRecording) {
+      setState(() => _isWalkRecording = false);
+      _stopLiveGpsStreamIfIdle();
+      HapticFeedback.selectionClick();
+      return;
+    }
+
+    final ok = await _ensureLiveGpsStream();
+    if (!ok || !mounted) return;
+
+    setState(() {
+      _isWalkRecording = true;
+      _isFollowingOfficer = true;
+    });
+    HapticFeedback.mediumImpact();
+
+    final survey = ref.read(surveyProvider);
+    if (_currentGpsPos != null) {
+      _mapController.move(_currentGpsPos!, 18.8);
+      // Rekam titik awal otomatis jika belum ada titik atau sudah bergeser >= 2m
+      if (survey.points.isEmpty ||
+          GisCalculator.calculateDistanceMeters(survey.points.last, _currentGpsPos!) >= 2.0) {
+        ref.read(surveyProvider.notifier).addPoint(_currentGpsPos!);
+        setState(() => _distanceFromLastPoint = 0.0);
+      }
+    } else {
+      await _initGps(moveCamera: true);
+    }
+  }
+
+  void _pinCurrentGpsCorner() {
+    if (_currentGpsPos == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Menunggu kunci sinyal GPS satelit...')),
+      );
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    ref.read(surveyProvider.notifier).addPoint(_currentGpsPos!);
+    setState(() => _distanceFromLastPoint = 0.0);
+  }
+
+  void _exitMeasureMode() {
+    setState(() {
+      _isMeasuringMode = false;
+      _isWalkMode = false;
+      _isWalkRecording = false;
+    });
+    _stopLiveGpsStreamIfIdle();
   }
 
   Future<void> _loadRegisteredLahan() async {
@@ -379,6 +568,10 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
     }
 
     if (_isMeasuringMode) {
+      if (_isWalkMode) {
+        // Cegah titik acak akibat layar tersentuh saat membawa HP berjalan di pematang sawah
+        return;
+      }
       HapticFeedback.selectionClick();
       surveyNotifier.addPoint(point);
       return;
@@ -853,16 +1046,20 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              _isMeasuringMode ? 'Mode Ukur Poligon Sawah' : 'Peta Sawah GIS Lembeyan',
+              _isMeasuringMode
+                  ? (_isWalkMode ? 'Pemetaan Berjalan (GPS)' : 'Mode Ukur Ketuk Peta')
+                  : 'Peta Sawah GIS Lembeyan',
               style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
             ),
             Text(
-              _currentLayerSubtitle(),
+              _isWalkRecording
+                  ? 'Merekam Jejak Petugas • ${_gpsAccuracy > 0 ? "GPS ±${_gpsAccuracy.toStringAsFixed(0)}m" : "Mencari GPS"}'
+                  : _currentLayerSubtitle(),
               style: const TextStyle(fontSize: 11, color: Colors.white70),
             ),
           ],
         ),
-        backgroundColor: AppColors.primaryDark,
+        backgroundColor: _isWalkRecording ? const Color(0xFF0F766E) : AppColors.primaryDark,
         foregroundColor: Colors.white,
         actions: [
           if (_isMeasuringMode && survey.points.isNotEmpty)
@@ -872,14 +1069,17 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
               onPressed: () => _confirmResetSurvey(surveyNotifier),
             ),
           IconButton(
+            icon: Icon(
+              _isFollowingOfficer ? Icons.navigation_rounded : Icons.my_location,
+              color: _isFollowingOfficer ? AppColors.accentYellow : Colors.white,
+            ),
+            tooltip: _isFollowingOfficer ? 'Berhenti Ikuti Petugas' : 'Ikuti Posisi Petugas (Live GPS)',
+            onPressed: _toggleFollowOfficer,
+          ),
+          IconButton(
             icon: const Icon(Icons.layers_outlined),
             tooltip: 'Pilih Layer Peta',
             onPressed: _showLayerSelector,
-          ),
-          IconButton(
-            icon: const Icon(Icons.my_location),
-            tooltip: 'Pusatkan GPS Saya',
-            onPressed: () => _initGps(moveCamera: true),
           ),
         ],
       ),
@@ -894,6 +1094,11 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
               maxZoom: 20.0,
               minZoom: 11.0,
               onTap: (tapPosition, point) => _handleMapTap(point, surveyNotifier),
+              onPositionChanged: (position, hasGesture) {
+                if (hasGesture && _isFollowingOfficer) {
+                  setState(() => _isFollowingOfficer = false);
+                }
+              },
             ),
             children: [
               TileLayer(
@@ -902,6 +1107,21 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                 maxNativeZoom: _currentMaxNativeZoom(),
                 maxZoom: 20,
               ),
+
+              // Lingkaran Akurasi Sinyal GPS Satelit Petugas (dalam meter nyata)
+              if (_currentGpsPos != null && _gpsAccuracy > 0 && _gpsAccuracy < 120)
+                CircleLayer(
+                  circles: [
+                    CircleMarker(
+                      point: _currentGpsPos!,
+                      radius: _gpsAccuracy.clamp(3.0, 60.0),
+                      useRadiusInMeter: true,
+                      color: (_isWalkRecording ? AppColors.primary : AppColors.accentBlue).withAlpha(42),
+                      borderColor: (_isWalkRecording ? AppColors.primaryLight : AppColors.accentBlue).withAlpha(160),
+                      borderStrokeWidth: 1.5,
+                    ),
+                  ],
+                ),
 
               // Poligon Lahan Terdaftar dari Neon PostgreSQL
               if (_showRegisteredLahan && _registeredLahan.isNotEmpty)
@@ -994,7 +1214,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                   polygons: [
                     Polygon(
                       points: survey.points,
-                      color: AppColors.primary.withAlpha(100),
+                      color: AppColors.primary.withAlpha(105),
                       borderColor: AppColors.accentYellow,
                       borderStrokeWidth: 3.2,
                       isFilled: true,
@@ -1002,37 +1222,45 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                   ],
                 ),
 
-              // Garis batas antar patok ukur
-              if (_isMeasuringMode && survey.points.length >= 2)
+              // Garis batas antar patok ukur + garis hidup mengikuti langkah petugas
+              if (_isMeasuringMode && (survey.points.length >= 2 || (_isWalkMode && _currentGpsPos != null && survey.points.isNotEmpty)))
                 PolylineLayer(
                   polylines: [
-                    Polyline(
-                      points: survey.points,
-                      color: AppColors.accentYellow,
-                      strokeWidth: 3.0,
-                    ),
+                    if (survey.points.length >= 2)
+                      Polyline(
+                        points: survey.points,
+                        color: AppColors.accentYellow,
+                        strokeWidth: 3.2,
+                      ),
+                    if (_isWalkMode && _isWalkRecording && _currentGpsPos != null && survey.points.isNotEmpty)
+                      Polyline(
+                        points: [survey.points.last, _currentGpsPos!],
+                        color: const Color(0xFF38BDF8),
+                        strokeWidth: 2.8,
+                        isDotted: true,
+                      ),
                   ],
                 ),
 
-              // Marker titik patok ukur + GPS + Pin Hasil Pencarian
+              // Marker titik patok ukur + GPS Petugas Bergerak + Pin Hasil Pencarian
               MarkerLayer(
                 markers: [
                   if (_isMeasuringMode)
                     for (int i = 0; i < survey.points.length; i++)
                       Marker(
                         point: survey.points[i],
-                        width: 26,
-                        height: 26,
+                        width: 24,
+                        height: 24,
                         child: Container(
                           decoration: BoxDecoration(
-                            color: AppColors.primaryDark,
+                            color: i == 0 ? AppColors.accentAmber : AppColors.primaryDark,
                             shape: BoxShape.circle,
                             border: Border.all(color: Colors.white, width: 2),
                           ),
                           child: Center(
                             child: Text(
                               '${i + 1}',
-                              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
                             ),
                           ),
                         ),
@@ -1071,16 +1299,34 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                   if (_currentGpsPos != null)
                     Marker(
                       point: _currentGpsPos!,
-                      width: 30,
-                      height: 30,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: AppColors.accentBlue.withAlpha(230),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2.5),
-                          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4)],
+                      width: 40,
+                      height: 40,
+                      child: Center(
+                        child: Container(
+                          width: _isWalkRecording ? 34 : 30,
+                          height: _isWalkRecording ? 34 : 30,
+                          decoration: BoxDecoration(
+                            color: _isWalkRecording
+                                ? AppColors.primary
+                                : (_isFollowingOfficer ? const Color(0xFF0284C7) : AppColors.accentBlue.withAlpha(230)),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 3),
+                            boxShadow: [
+                              BoxShadow(
+                                color: (_isWalkRecording ? AppColors.primary : AppColors.accentBlue).withAlpha(150),
+                                blurRadius: _isWalkRecording ? 12 : 6,
+                                spreadRadius: _isWalkRecording ? 2 : 0,
+                              ),
+                            ],
+                          ),
+                          child: Icon(
+                            _isWalkRecording
+                                ? Icons.directions_walk_rounded
+                                : (_isFollowingOfficer ? Icons.navigation_rounded : Icons.my_location),
+                            color: Colors.white,
+                            size: 16,
+                          ),
                         ),
-                        child: const Icon(Icons.my_location, color: Colors.white, size: 15),
                       ),
                     ),
                 ],
@@ -1095,44 +1341,45 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
             right: 12,
             child: Column(
               children: [
-                Material(
-                  elevation: 4,
-                  borderRadius: BorderRadius.circular(14),
-                  color: Colors.white,
-                  child: TextField(
-                    controller: _searchController,
-                    focusNode: _searchFocusNode,
-                    onChanged: _onSearchChanged,
-                    style: const TextStyle(fontSize: 13.5),
-                    decoration: InputDecoration(
-                      hintText: 'Cari toko, tempat, desa, petani, atau koordinat...',
-                      hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
-                      prefixIcon: const Icon(Icons.search, color: AppColors.primaryDark, size: 21),
-                      suffixIcon: _isSearching
-                          ? const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-                            )
-                          : _searchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.close, size: 18),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() {
-                                      _localMatches = [];
-                                      _geocodeMatches = [];
-                                      _showSearchDropdown = false;
-                                      _searchPinPos = null;
-                                      _searchPinLabel = null;
-                                    });
-                                  },
-                                )
-                              : null,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                if (!_isWalkRecording)
+                  Material(
+                    elevation: 4,
+                    borderRadius: BorderRadius.circular(14),
+                    color: Colors.white,
+                    child: TextField(
+                      controller: _searchController,
+                      focusNode: _searchFocusNode,
+                      onChanged: _onSearchChanged,
+                      style: const TextStyle(fontSize: 13.5),
+                      decoration: InputDecoration(
+                        hintText: 'Cari toko, tempat, desa, petani, atau koordinat...',
+                        hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                        prefixIcon: const Icon(Icons.search, color: AppColors.primaryDark, size: 21),
+                        suffixIcon: _isSearching
+                            ? const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                              )
+                            : _searchController.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.close, size: 18),
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() {
+                                        _localMatches = [];
+                                        _geocodeMatches = [];
+                                        _showSearchDropdown = false;
+                                        _searchPinPos = null;
+                                        _searchPinLabel = null;
+                                      });
+                                    },
+                                  )
+                                : null,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
                     ),
                   ),
-                ),
 
                 // Dropdown Hasil Pencarian (Petak Sawah Neon + Toko/Tempat/Lokasi Geocode)
                 if (_showSearchDropdown && (_localMatches.isNotEmpty || _geocodeMatches.isNotEmpty))
@@ -1173,6 +1420,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                                     _selectedLahanId = l['id']?.toString();
                                     _showSearchDropdown = false;
                                     _searchPinPos = null;
+                                    _isFollowingOfficer = false;
                                   });
                                   _searchFocusNode.unfocus();
                                   _mapController.move(c, 18.5);
@@ -1218,6 +1466,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                                     _searchPinPos = target;
                                     _searchPinLabel = g['name']?.toString() ?? 'Lokasi';
                                     _showSearchDropdown = false;
+                                    _isFollowingOfficer = false;
                                   });
                                   _searchFocusNode.unfocus();
                                   _mapController.move(target, 17.5);
@@ -1230,39 +1479,175 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                     ),
                   ),
 
-                // Panel Live Measurement saat Mode Ukur Sawah aktif
+                // Panel Live Measurement saat Mode Ukur Sawah aktif (Ketuk Peta vs Jalan Ikuti GPS)
                 if (_isMeasuringMode) ...[
-                  const SizedBox(height: 8),
+                  if (!_isWalkRecording) const SizedBox(height: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.white.withAlpha(245),
-                      borderRadius: BorderRadius.circular(14),
-                      boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 2))],
+                      color: Colors.white.withAlpha(248),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: _isWalkRecording ? AppColors.primary : AppColors.border,
+                        width: _isWalkRecording ? 1.6 : 1,
+                      ),
+                      boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 3))],
                     ),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        // Mode Toggle: Ketuk Peta vs Jalan Ikuti Petugas
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildMeasureModeTab(
+                                label: 'Ketuk Peta',
+                                icon: Icons.touch_app_rounded,
+                                active: !_isWalkMode,
+                                onTap: () {
+                                  setState(() {
+                                    _isWalkMode = false;
+                                    _isWalkRecording = false;
+                                  });
+                                  surveyNotifier.toggleTapMode();
+                                  _stopLiveGpsStreamIfIdle();
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _buildMeasureModeTab(
+                                label: 'Jalan Ikuti GPS',
+                                icon: Icons.directions_walk_rounded,
+                                active: _isWalkMode,
+                                onTap: () => _enterWalkMappingMode(autoStartRecording: false),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+
+                        // Metrik Luas & Status Sinyal GPS
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${survey.liveLuasHa} Ha (${survey.liveLuasM2.toStringAsFixed(0)} m²)',
+                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.primaryDark),
+                                  ),
+                                  Text(
+                                    '${survey.points.length} Titik • Keliling ${survey.livePerimeterMeters} m'
+                                    '${_isWalkMode && _gpsSpeedKmh > 0.3 ? " • ${_gpsSpeedKmh.toStringAsFixed(1)} km/j" : ""}',
+                                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: _gpsAccuracy == 0
+                                    ? AppColors.background
+                                    : (_isGpsAccurateForWalk ? AppColors.primarySurface : AppColors.accentAmberBg),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.gps_fixed,
+                                    size: 13,
+                                    color: _gpsAccuracy == 0
+                                        ? AppColors.textMuted
+                                        : (_isGpsAccurateForWalk ? AppColors.success : AppColors.accentAmber),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    _gpsAccuracy > 0 ? '±${_gpsAccuracy.toStringAsFixed(0)}m' : 'GPS...',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: _gpsAccuracy == 0
+                                          ? AppColors.textMuted
+                                          : (_isGpsAccurateForWalk ? AppColors.primaryDark : AppColors.accentAmber),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (survey.liveLuasHa > 0)
+                              IconButton(
+                                onPressed: () => _showFertilizerCalculatorModal(survey.liveLuasHa),
+                                icon: const Icon(Icons.calculate, color: AppColors.primary, size: 22),
+                                tooltip: 'Kalkulator Pupuk',
+                                visualDensity: VisualDensity.compact,
+                              ),
+                          ],
+                        ),
+
+                        // Status Rekam & Interval Jarak saat Pemetaan Berjalan
+                        if (_isWalkMode) ...[
+                          const Divider(height: 14),
+                          Row(
                             children: [
-                              Text(
-                                '${survey.liveLuasHa} Ha (${survey.liveLuasM2.toStringAsFixed(0)} m²)',
-                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryDark),
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: _isWalkRecording ? AppColors.danger : AppColors.textMuted,
+                                  shape: BoxShape.circle,
+                                ),
                               ),
-                              Text(
-                                '${survey.points.length} Patok • Keliling: ${survey.livePerimeterMeters} m${_gpsAccuracy > 0 ? " • GPS ±${_gpsAccuracy.toStringAsFixed(0)}m" : ""}',
-                                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  _isWalkRecording
+                                      ? (_gpsAccuracy > 25
+                                          ? 'Sinyal GPS lemah (±${_gpsAccuracy.toStringAsFixed(0)}m), tunggu stabil...'
+                                          : 'MEREKAM • Jarak dari titik akhir: ${_distanceFromLastPoint.toStringAsFixed(1)}m')
+                                      : 'Siap rekam otomatis mengikuti langkah petugas',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: _isWalkRecording ? AppColors.primaryDark : AppColors.textMuted,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
+                              const SizedBox(width: 6),
+                              for (final dist in const [3.0, 5.0, 10.0])
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 4),
+                                  child: InkWell(
+                                    onTap: () => setState(() => _walkMinDistanceMeters = dist),
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: _walkMinDistanceMeters == dist ? AppColors.primaryDark : AppColors.background,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: _walkMinDistanceMeters == dist ? AppColors.primaryDark : AppColors.border,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '${dist.toInt()}m',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: _walkMinDistanceMeters == dist ? Colors.white : AppColors.textMain,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
-                        ),
-                        if (survey.liveLuasHa > 0)
-                          IconButton(
-                            onPressed: () => _showFertilizerCalculatorModal(survey.liveLuasHa),
-                            icon: const Icon(Icons.calculate, color: AppColors.primary),
-                            tooltip: 'Kalkulator Pupuk',
-                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -1283,73 +1668,154 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
               ),
             ),
 
-          // 3. PANEL AKSI BAWAH (Mode Jelajah vs Mode Ukur Sawah)
+          // 3. PANEL AKSI BAWAH (Mode Jelajah vs Mode Ukur Ketuk vs Mode Pemetaan Berjalan)
           Positioned(
             bottom: 18,
             left: 16,
             right: 16,
             child: !_isMeasuringMode
-                ? Row(
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withAlpha(245),
-                            borderRadius: BorderRadius.circular(14),
-                            boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 3))],
+                      if (_isFollowingOfficer)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0284C7),
+                              borderRadius: BorderRadius.circular(20),
+                              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6)],
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.navigation_rounded, color: Colors.white, size: 14),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Peta Mengikuti Posisi Petugas',
+                                  style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
                           ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.touch_app, color: AppColors.primaryDark, size: 18),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Ketuk petak sawah untuk detail (${_registeredLahan.length} petak)',
-                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textMain),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 48,
+                              child: ElevatedButton.icon(
+                                onPressed: () => _enterWalkMappingMode(autoStartRecording: true),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0F766E),
+                                  foregroundColor: Colors.white,
+                                  elevation: 3,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                ),
+                                icon: const Icon(Icons.directions_walk_rounded, size: 20),
+                                label: const Text(
+                                  'Pemetaan Jalan',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
                                 ),
                               ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      SizedBox(
-                        height: 48,
-                        child: ElevatedButton.icon(
-                          onPressed: () {
-                            setState(() => _isMeasuringMode = true);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Mode Ukur aktif: Ketuk sudut-sudut pematang sawah pada peta untuk menggambar poligon.'),
-                                backgroundColor: AppColors.primaryDark,
-                                duration: Duration(seconds: 3),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: SizedBox(
+                              height: 48,
+                              child: ElevatedButton.icon(
+                                onPressed: () {
+                                  setState(() {
+                                    _isMeasuringMode = true;
+                                    _isWalkMode = false;
+                                    _isWalkRecording = false;
+                                  });
+                                  surveyNotifier.toggleTapMode();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Mode Ukur Ketuk aktif: Ketuk sudut-sudut pematang sawah pada peta.'),
+                                      backgroundColor: AppColors.primaryDark,
+                                      duration: Duration(seconds: 3),
+                                    ),
+                                  );
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.primaryDark,
+                                  foregroundColor: Colors.white,
+                                  elevation: 3,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                ),
+                                icon: const Icon(Icons.touch_app_rounded, size: 18),
+                                label: const Text(
+                                  'Ukur Ketuk Peta',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                                ),
                               ),
-                            );
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            ),
                           ),
-                          icon: const Icon(Icons.square_foot, size: 18),
-                          label: const Text('Ukur Sawah', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                        ),
+                        ],
                       ),
                     ],
                   )
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // Kontrol Khusus Mode Pemetaan Berjalan (Mulai/Jeda + Pin Sudut)
+                      if (_isWalkMode) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: SizedBox(
+                                height: 46,
+                                child: ElevatedButton.icon(
+                                  onPressed: _toggleWalkRecording,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: _isWalkRecording ? AppColors.accentAmber : const Color(0xFF0F766E),
+                                    foregroundColor: Colors.white,
+                                    elevation: 3,
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                                  ),
+                                  icon: Icon(_isWalkRecording ? Icons.pause_circle_filled : Icons.play_circle_fill, size: 20),
+                                  label: Text(
+                                    _isWalkRecording ? 'Jeda Rekam Jalan' : 'Mulai Jalan Rekam',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 2,
+                              child: SizedBox(
+                                height: 46,
+                                child: ElevatedButton.icon(
+                                  onPressed: _pinCurrentGpsCorner,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.white,
+                                    foregroundColor: AppColors.primaryDark,
+                                    elevation: 3,
+                                    side: const BorderSide(color: AppColors.primary, width: 1.4),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                                  ),
+                                  icon: const Icon(Icons.add_location_alt, size: 18),
+                                  label: const Text('Sudut Ini', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           ElevatedButton.icon(
-                            onPressed: () {
-                              setState(() => _isMeasuringMode = false);
-                            },
+                            onPressed: _exitMeasureMode,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.white,
                               foregroundColor: AppColors.textMain,
@@ -1357,7 +1823,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
                             icon: const Icon(Icons.close, size: 18),
-                            label: const Text('Selesai Ukur', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                            label: const Text('Tutup Ukur', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                           ),
                           Row(
                             children: [
@@ -1379,21 +1845,22 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                                   child: const Icon(Icons.undo),
                                 ),
                               const SizedBox(width: 6),
-                              FloatingActionButton.small(
-                                heroTag: 'btn_gps_pin',
-                                onPressed: () {
-                                  if (_currentGpsPos != null) {
-                                    surveyNotifier.addPoint(_currentGpsPos!);
-                                  } else {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Menunggu sinyal GPS... Anda dapat langsung mengetuk peta.')),
-                                    );
-                                  }
-                                },
-                                backgroundColor: AppColors.primary,
-                                foregroundColor: Colors.white,
-                                child: const Icon(Icons.add_location_alt),
-                              ),
+                              if (!_isWalkMode)
+                                FloatingActionButton.small(
+                                  heroTag: 'btn_gps_pin',
+                                  onPressed: _pinCurrentGpsCorner,
+                                  backgroundColor: AppColors.primary,
+                                  foregroundColor: Colors.white,
+                                  child: const Icon(Icons.add_location_alt),
+                                )
+                              else
+                                FloatingActionButton.small(
+                                  heroTag: 'btn_follow_gps',
+                                  onPressed: _toggleFollowOfficer,
+                                  backgroundColor: _isFollowingOfficer ? const Color(0xFF0284C7) : Colors.white,
+                                  foregroundColor: _isFollowingOfficer ? Colors.white : AppColors.textMain,
+                                  child: const Icon(Icons.navigation_rounded),
+                                ),
                             ],
                           ),
                         ],
@@ -1408,12 +1875,21 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                             foregroundColor: Colors.white,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
-                          onPressed: survey.points.length >= 3 ? () => _showSaveBottomSheet(context, survey) : null,
+                          onPressed: survey.points.length >= 3
+                              ? () {
+                                  if (_isWalkRecording) {
+                                    setState(() => _isWalkRecording = false);
+                                  }
+                                  _showSaveBottomSheet(context, survey);
+                                }
+                              : null,
                           icon: const Icon(Icons.save_outlined),
                           label: Text(
                             survey.points.length >= 3
                                 ? 'Simpan Petak Sawah (${survey.liveLuasHa} Ha)'
-                                : 'Ketuk Minimal ${3 - survey.points.length} Sudut Sawah Lagi',
+                                : (_isWalkMode
+                                    ? 'Berjalan / Tandai ${3 - survey.points.length} Titik Lagi'
+                                    : 'Ketuk Minimal ${3 - survey.points.length} Sudut Sawah Lagi'),
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ),
@@ -1422,6 +1898,45 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                   ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildMeasureModeTab({
+    required String label,
+    required IconData icon,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+        decoration: BoxDecoration(
+          color: active ? AppColors.primaryDark : AppColors.background,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: active ? AppColors.primaryDark : AppColors.border),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16, color: active ? Colors.white : AppColors.textMain),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: active ? Colors.white : AppColors.textMain,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

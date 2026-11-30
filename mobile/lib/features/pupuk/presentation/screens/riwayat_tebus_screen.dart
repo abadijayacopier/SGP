@@ -39,16 +39,17 @@ class _RiwayatTebusScreenState extends State<RiwayatTebusScreen> with SingleTick
   double _sisaOrganik = 0;
 
   bool get _canRedeem {
-    final role = AuthSessionService.instance.currentUser?.role;
-    return role == UserRole.admin ||
-        role == UserRole.kios ||
-        role == UserRole.poktan ||
-        role == UserRole.ppl;
+    final u = AuthSessionService.instance.currentUser;
+    if (u == null || u.role == UserRole.petani) return false;
+    return u.hasPermission(AppPermissions.kuotaTebus);
   }
 
   bool get _canCancelTransaction {
-    final role = AuthSessionService.instance.currentUser?.role;
-    return role == UserRole.admin || role == UserRole.kios;
+    final u = AuthSessionService.instance.currentUser;
+    if (u == null) return false;
+    return u.role == UserRole.admin ||
+        u.role == UserRole.kios ||
+        u.hasPermission(AppPermissions.pengesahanDinas);
   }
 
   @override

@@ -8,6 +8,7 @@ import {
 import { create2FAChallenge, verify2FAChallenge } from '@/lib/two-factor';
 import { getSystemSettings } from '@/lib/system-settings';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
+import { getEffectivePermissions } from '@/lib/user-permissions';
 
 const ROLE_META: Record<
   string,
@@ -216,6 +217,12 @@ export async function POST(req: Request) {
         }
       }
 
+      const effectivePerm = await getEffectivePermissions(
+        userRecord.id,
+        userRecord.role,
+        userRecord.username
+      );
+
       return NextResponse.json({
         success: true,
         data: {
@@ -245,6 +252,8 @@ export async function POST(req: Request) {
           petaniId,
           poktanId,
           kiosName: userRecord.kiosName || null,
+          permissions: effectivePerm.permissions,
+          isCustomPermissions: effectivePerm.isCustom,
         },
       });
     }

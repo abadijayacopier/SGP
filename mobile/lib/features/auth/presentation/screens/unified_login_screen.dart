@@ -23,7 +23,6 @@ class _UnifiedLoginScreenState extends State<UnifiedLoginScreen> {
   bool _obscurePassword = true;
   bool _biometricAvailable = false;
   bool _biometricEnabled = false;
-  String? _biometricUserName;
 
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
@@ -43,13 +42,11 @@ class _UnifiedLoginScreenState extends State<UnifiedLoginScreen> {
   Future<void> _checkBiometricStatus() async {
     final available = await BiometricAuthService.instance.isBiometricAvailable();
     final enabled = await BiometricAuthService.instance.isBiometricEnabled();
-    final savedUser = enabled ? await BiometricAuthService.instance.getSavedBiometricUser() : null;
 
     if (mounted) {
       setState(() {
         _biometricAvailable = available;
         _biometricEnabled = enabled;
-        _biometricUserName = savedUser?.name;
       });
     }
   }
@@ -420,9 +417,7 @@ class _UnifiedLoginScreenState extends State<UnifiedLoginScreen> {
                                 const SizedBox(width: 10),
                                 // Tombol Biometrik Sidik Jari (48dp+ touch target)
                                 Tooltip(
-                                  message: _biometricEnabled && _biometricUserName != null
-                                      ? 'Masuk dengan Sidik Jari ($_biometricUserName)'
-                                      : 'Login Sidik Jari',
+                                  message: 'Login Sidik Jari',
                                   child: InkWell(
                                     onTap: _isLoading ? null : _handleBiometricLogin,
                                     borderRadius: BorderRadius.circular(12),
@@ -606,19 +601,6 @@ class _UnifiedLoginScreenState extends State<UnifiedLoginScreen> {
                                     letterSpacing: 0.6,
                                   ),
                                 ),
-                              ),
-                            ),
-                          ],
-
-                          if (_biometricEnabled && _biometricUserName != null) ...[
-                            const SizedBox(height: 16),
-                            Text(
-                              'Sidik jari aktif untuk $_biometricUserName',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: Color(0xFF0F766E),
-                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],
