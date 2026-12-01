@@ -46,6 +46,10 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
   int _totalLahanMapped = 0;
   double _totalLuasMappedHa = 0;
 
+  // Ringkasan Gapoktan & PUAP (khusus login peran GAPOKTAN)
+  Map<String, dynamic>? _gapoktanSummary;
+  bool _gapoktanLoading = false;
+
   @override
   void initState() {
     super.initState();
@@ -63,10 +67,37 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
       _loadPendingSurveys(),
       _loadWeather(useDeviceGps: useGpsForWeather),
       _loadRealNeonQuotas(),
+      _loadGapoktanSummary(),
       _loadNotifCounts(),
       _loadLahanStats(),
     ]);
     if (mounted) setState(() {});
+  }
+
+  Future<void> _loadGapoktanSummary() async {
+    final user = AuthSessionService.instance.currentUser;
+    if (user?.role != UserRole.gapoktan) return;
+    final scopeDesa = (user?.desa ?? '')
+        .replaceFirst(RegExp(r'^desa\s+', caseSensitive: false), '')
+        .trim();
+    if (mounted) setState(() => _gapoktanLoading = true);
+    try {
+      final res = await ApiClient.instance.get(
+        '/gapoktan',
+        queryParameters: {'desa': scopeDesa.isNotEmpty ? scopeDesa : '__none__'},
+      );
+      if (res.statusCode == 200 && res.data is Map && res.data['success'] == true) {
+        final list = (res.data['data'] as List?) ?? [];
+        if (mounted) {
+          setState(() {
+            _gapoktanSummary = list.isNotEmpty ? Map<String, dynamic>.from(list.first as Map) : null;
+            _gapoktanLoading = false;
+          });
+        }
+        return;
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _gapoktanLoading = false);
   }
 
   Future<void> _loadPendingSurveys() async {
@@ -696,6 +727,9 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
   }
 
   Widget _buildNeonQuotaCard(AuthUser? user) {
+    if (user?.role == UserRole.gapoktan) {
+      return _buildGapoktanHeroCard(user!);
+    }
     final bool isPetani = user?.role == UserRole.petani;
 
     return Padding(
@@ -813,11 +847,195 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
   }
 
   // Layanan Utama — Tersaring Dinamis Berdasarkan Hak Akses Per Petugas dari Neon
+  String _fmtRpShort(num? v) {
+    final val = (v ?? 0).round();
+    final s = val.abs().toString().replaceAllMapped(
+          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+          (m) => '${m[1]}.',
+        );
+    return '${val < 0 ? "-" : ""}Rp $s';
+  }
+
+  Widget _buildGapoktanHeroCard(AuthUser user) {
+    final g = _gapoktanSummary;
+    final ring = (g?['ringkasan'] as Map?) ?? {};
+    final poktans = (g?['poktan'] as List?) ?? [];
+    final saldoKas = (ring['saldoKas'] as num?) ?? 0;
+    final danaBeredar = (ring['danaBeredar'] as num?) ?? 0;
+    final pinjamanAktif = (ring['pinjamanAktif'] as num?)?.toInt() ?? 0;
+    final belumAtur = g?['aturanBelumDiatur'] == true;
+    final desaLabel = g?['desa']?.toString() ??
+        (user.desa ?? '').replaceFirst(RegExp(r'^desa\s+', caseSensitive: false), '').trim();
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: InkWell(
+        onTap: () {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const GapoktanPuapScreen()))
+              .then((_) => _loadAllDashboardData());
+        },
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFCCFBF1)),
+            boxShadow: const [BoxShadow(color: Color(0x0F000000), blurRadius: 10, offset: Offset(0, 4))],
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0FDFA),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.account_balance_rounded, color: Color(0xFF0F766E), size: 22),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  g != null ? 'GAPOKTAN ${g['nama']}' : 'GAPOKTAN & DANA PUAP',
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textMain),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: g != null ? AppColors.primarySurface : const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  g != null ? 'NEON LIVE' : (_gapoktanLoading ? 'MUAT...' : 'BELUM SET'),
+                                  style: TextStyle(
+                                    color: g != null ? AppColors.primaryDark : AppColors.textMuted,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            g != null
+                                ? 'Desa $desaLabel • ${poktans.length} Poktan • ${g['jumlahPetani'] ?? 0} Petani'
+                                : 'Wilayah Desa ${desaLabel.isEmpty ? "-" : desaLabel} • Ketuk untuk kelola PUAP',
+                            style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F766E),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Text('Kelola', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: Color(0xFFF1F5F9)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Saldo Kas PUAP', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                          const SizedBox(height: 2),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(_fmtRpShort(saldoKas), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.primaryDark)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Dana Beredar', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                          const SizedBox(height: 2),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(_fmtRpShort(danaBeredar), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.accentBlue)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        const Text('Pinjaman Aktif', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                        const SizedBox(height: 2),
+                        Text('$pinjamanAktif berkas', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F766E))),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (belumAtur)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.warning_amber_rounded, size: 15, color: Color(0xFFB45309)),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Aturan PUAP desa belum disimpan — ketuk untuk atur',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF92400E)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildServiceGrid(AuthUser? user) {
     final bool isPetani = user?.role == UserRole.petani;
+    final bool isGapoktan = user?.role == UserRole.gapoktan;
     bool can(String permKey) => user == null ? true : user.hasPermission(permKey);
 
+    final gapoktanTile = {'title': 'Gapoktan PUAP', 'icon': Icons.account_balance_outlined, 'color': const Color(0xFF0F766E), 'screen': const GapoktanPuapScreen()};
+    final hasGapoktan = can(AppPermissions.gapoktanLihat) || can(AppPermissions.gapoktanKelola) || can(AppPermissions.puapTransaksi);
+
     final allServices = <Map<String, dynamic>>[
+      if (isGapoktan && hasGapoktan) gapoktanTile,
       if (can(AppPermissions.petaGis))
         {'title': 'Peta Sawah', 'icon': Icons.map_outlined, 'color': AppColors.primary, 'screen': const FieldMapScreen()},
       if (can(AppPermissions.daftarPetani))
@@ -832,8 +1050,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
         {'title': 'Notifikasi', 'icon': Icons.notifications_active_outlined, 'color': const Color(0xFFD97706), 'screen': const NotifikasiScreen()},
       if (can(AppPermissions.jadwalTanam))
         {'title': 'Jadwal Tanam', 'icon': Icons.event_note_outlined, 'color': const Color(0xFF16A34A), 'screen': const JadwalTanamScreen()},
-      if (can(AppPermissions.gapoktanLihat) || can(AppPermissions.gapoktanKelola) || can(AppPermissions.puapTransaksi))
-        {'title': 'Gapoktan PUAP', 'icon': Icons.account_balance_outlined, 'color': const Color(0xFF0F766E), 'screen': const GapoktanPuapScreen()},
+      if (!isGapoktan && hasGapoktan) gapoktanTile,
       {'title': 'Pengaturan', 'icon': Icons.settings_outlined, 'color': const Color(0xFF475569), 'screen': const SettingsScreen()},
     ];
     final services = allServices;
@@ -964,6 +1181,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
 
   Widget _buildBottomNav(AuthUser? user) {
     final bool isPetani = user?.role == UserRole.petani;
+    final bool isGapoktan = user?.role == UserRole.gapoktan;
 
     return Container(
       decoration: const BoxDecoration(
@@ -975,16 +1193,16 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
         onTap: (index) {
           setState(() => _currentNavIndex = index);
           if (index == 1) {
-            Navigator.push(context, MaterialPageRoute(builder: (_) => const FieldMapScreen()))
-                .then((_) {
+            final Widget target = isGapoktan ? const GapoktanPuapScreen() : const FieldMapScreen();
+            Navigator.push(context, MaterialPageRoute(builder: (_) => target)).then((_) {
               if (mounted) setState(() => _currentNavIndex = 0);
               _loadAllDashboardData();
             });
           } else if (index == 2) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => KartuTaniScreen(initialNik: isPetani ? user?.nik : null)),
-            ).then((_) {
+            final Widget target = isGapoktan
+                ? const PetaniListScreen()
+                : KartuTaniScreen(initialNik: isPetani ? user?.nik : null);
+            Navigator.push(context, MaterialPageRoute(builder: (_) => target)).then((_) {
               if (mounted) setState(() => _currentNavIndex = 0);
             });
           } else if (index == 3) {
@@ -1000,12 +1218,19 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
         unselectedItemColor: AppColors.textMuted,
         selectedLabelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
         unselectedLabelStyle: const TextStyle(fontSize: 11),
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: 'Beranda'),
-          BottomNavigationBarItem(icon: Icon(Icons.map_outlined), activeIcon: Icon(Icons.map), label: 'Peta GIS'),
-          BottomNavigationBarItem(icon: Icon(Icons.badge_outlined), activeIcon: Icon(Icons.badge), label: 'Kartu Tani'),
-          BottomNavigationBarItem(icon: Icon(Icons.settings_outlined), activeIcon: Icon(Icons.settings), label: 'Pengaturan'),
-        ],
+        items: isGapoktan
+            ? const [
+                BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: 'Beranda'),
+                BottomNavigationBarItem(icon: Icon(Icons.account_balance_outlined), activeIcon: Icon(Icons.account_balance), label: 'Gapoktan'),
+                BottomNavigationBarItem(icon: Icon(Icons.groups_outlined), activeIcon: Icon(Icons.groups), label: 'Petani'),
+                BottomNavigationBarItem(icon: Icon(Icons.settings_outlined), activeIcon: Icon(Icons.settings), label: 'Pengaturan'),
+              ]
+            : const [
+                BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: 'Beranda'),
+                BottomNavigationBarItem(icon: Icon(Icons.map_outlined), activeIcon: Icon(Icons.map), label: 'Peta GIS'),
+                BottomNavigationBarItem(icon: Icon(Icons.badge_outlined), activeIcon: Icon(Icons.badge), label: 'Kartu Tani'),
+                BottomNavigationBarItem(icon: Icon(Icons.settings_outlined), activeIcon: Icon(Icons.settings), label: 'Pengaturan'),
+              ],
       ),
     );
   }

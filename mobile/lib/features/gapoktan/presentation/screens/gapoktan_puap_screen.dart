@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
@@ -96,6 +97,25 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
     if (v is int) return v;
     if (v is num) return v.toInt();
     return int.tryParse(v?.toString() ?? '') ?? def;
+  }
+
+  String _extractError(Object e) {
+    if (e is DioException) {
+      final data = e.response?.data;
+      if (data is Map) {
+        final msg = data['error'] ?? data['message'];
+        if (msg != null && msg.toString().trim().isNotEmpty) {
+          return msg.toString().trim();
+        }
+      }
+      if (e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.connectionError) {
+        return 'Koneksi ke server lambat atau terputus. Coba lagi.';
+      }
+      return 'Permintaan ditolak server (HTTP ${e.response?.statusCode ?? '-'}). Periksa isian Anda.';
+    }
+    return e.toString().replaceFirst('Exception: ', '');
   }
 
   void _snack(String msg, {bool error = false}) {
@@ -197,7 +217,7 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = _extractError(e);
         _loading = false;
       });
     }
@@ -230,7 +250,7 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadingSub = false);
-      _snack('Gagal memuat rincian: $e', error: true);
+      _snack('Gagal memuat rincian: ${_extractError(e)}', error: true);
     }
   }
 
@@ -509,7 +529,11 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
           children: [
             Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
             const SizedBox(height: 3),
-            Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: color)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(value, maxLines: 1, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: color)),
+            ),
           ],
         ),
       ),
@@ -871,7 +895,7 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
                                 await _loadGapoktan();
                               } catch (e) {
                                 setSt(() => saving = false);
-                                _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
+                                _snack(_extractError(e), error: true);
                               }
                             },
                       child: Text(saving ? 'Menyimpan...' : 'Kirim Pengajuan'),
@@ -895,7 +919,7 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
         detail = Map<String, dynamic>.from(r.data['data'] as Map);
       }
     } catch (e) {
-      _snack('Gagal memuat detail: $e', error: true);
+      _snack('Gagal memuat detail: ${_extractError(e)}', error: true);
       return;
     }
     if (detail == null || !mounted) return;
@@ -952,7 +976,7 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
                 _snack(okMsg);
                 await reloadDetail(setSt);
               } catch (e) {
-                _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
+                _snack(_extractError(e), error: true);
               } finally {
                 setSt(() => busy = false);
               }
@@ -1205,7 +1229,7 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
                                           _snack('Angsuran tersimpan');
                                           await reloadDetail(setSt);
                                         } catch (e) {
-                                          _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
+                                          _snack(_extractError(e), error: true);
                                         } finally {
                                           setSt(() => busy = false);
                                         }
@@ -1588,7 +1612,7 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
                               await _loadGapoktan();
                             } catch (e) {
                               setSt(() => saving = false);
-                              _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
+                              _snack(_extractError(e), error: true);
                             }
                           },
                     child: Text(saving ? 'Menyimpan...' : 'Simpan Aturan PUAP'),
@@ -1728,7 +1752,7 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
                   _snack('Mutasi kas dicatat');
                   await _loadGapoktan();
                 } catch (e) {
-                  _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
+                  _snack(_extractError(e), error: true);
                 }
               },
               child: const Text('Simpan'),
@@ -1762,7 +1786,9 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
               _kv('Sekretaris', g['sekretaris']?.toString() ?? '-'),
               _kv('Bendahara', g['bendahara']?.toString() ?? '-'),
               _kv('Manajer LKM-A', g['manajerLkma']?.toString() ?? '-'),
+              _kv('Kontak / HP', g['kontak']?.toString() ?? '-'),
               _kv('No. SK', g['noSk']?.toString() ?? '-'),
+              _kv('Tahun PUAP', g['tahunPuap']?.toString() ?? '-'),
               _kv('Modal Awal PUAP', _fmtRp(_toDouble(g['modalAwal']))),
               const SizedBox(height: 12),
               Text('Poktan Naungan (${poktans.length})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
@@ -1798,7 +1824,12 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
   Future<void> _openGapoktanForm(Map<String, dynamic>? existing) async {
     final namaCtrl = TextEditingController(text: existing?['nama']?.toString() ?? '');
     final ketuaCtrl = TextEditingController(text: existing?['ketua']?.toString() ?? '');
+    final sekretarisCtrl = TextEditingController(text: existing?['sekretaris']?.toString() ?? '');
     final bendaharaCtrl = TextEditingController(text: existing?['bendahara']?.toString() ?? '');
+    final manajerCtrl = TextEditingController(text: existing?['manajerLkma']?.toString() ?? '');
+    final kontakCtrl = TextEditingController(text: existing?['kontak']?.toString() ?? '');
+    final noSkCtrl = TextEditingController(text: existing?['noSk']?.toString() ?? '');
+    final tahunCtrl = TextEditingController(text: existing?['tahunPuap']?.toString() ?? '');
     final modalCtrl = TextEditingController(text: existing != null ? _toDouble(existing['modalAwal']).round().toString() : '100000000');
     final desaList = _poktanOptions.map((p) => p['desa']?.toString() ?? '').where((d) => d.isNotEmpty).toSet().toList()..sort();
     String? desa = existing?['desa']?.toString();
@@ -1834,11 +1865,40 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
                     }),
                   ),
                   const SizedBox(height: 8),
-                  TextField(controller: ketuaCtrl, decoration: _inputDeco('Ketua Gapoktan')),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: ketuaCtrl, decoration: _inputDeco('Ketua'))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: sekretarisCtrl, decoration: _inputDeco('Sekretaris'))),
+                    ],
+                  ),
                   const SizedBox(height: 8),
-                  TextField(controller: bendaharaCtrl, decoration: _inputDeco('Bendahara / Manajer LKM-A')),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: bendaharaCtrl, decoration: _inputDeco('Bendahara'))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: manajerCtrl, decoration: _inputDeco('Manajer LKM-A'))),
+                    ],
+                  ),
                   const SizedBox(height: 8),
-                  TextField(controller: modalCtrl, keyboardType: TextInputType.number, decoration: _inputDeco('Modal Awal PUAP (Rp)')),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: noSkCtrl, decoration: _inputDeco('No. SK Pendirian'))),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 115,
+                        child: TextField(controller: tahunCtrl, keyboardType: TextInputType.number, decoration: _inputDeco('Tahun PUAP')),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: kontakCtrl, keyboardType: TextInputType.phone, decoration: _inputDeco('Kontak / No. HP'))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: modalCtrl, keyboardType: TextInputType.number, decoration: _inputDeco('Modal Awal PUAP (Rp)'))),
+                    ],
+                  ),
                   if (poktanDesa.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Text('Poktan Naungan Desa $desa:', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
@@ -1868,7 +1928,12 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
                             'nama': namaCtrl.text.trim(),
                             'desa': desa ?? '',
                             'ketua': ketuaCtrl.text.trim(),
+                            'sekretaris': sekretarisCtrl.text.trim(),
                             'bendahara': bendaharaCtrl.text.trim(),
+                            'manajerLkma': manajerCtrl.text.trim(),
+                            'kontak': kontakCtrl.text.trim(),
+                            'noSk': noSkCtrl.text.trim(),
+                            'tahunPuap': int.tryParse(tahunCtrl.text.trim()),
                             'modalAwal': double.tryParse(modalCtrl.text) ?? 0,
                             'poktanIds': selectedPoktan.toList(),
                             'petugas': _actor,
@@ -1881,7 +1946,7 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
                           _snack('Gapoktan tersimpan');
                           await _loadGapoktan();
                         } catch (e) {
-                          _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
+                          _snack(_extractError(e), error: true);
                         }
                       },
                       child: const Text('Simpan Gapoktan'),
