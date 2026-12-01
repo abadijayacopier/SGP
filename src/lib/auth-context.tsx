@@ -45,7 +45,8 @@ export type RoleMenuIcon =
   | 'kepala-desa'
   | 'f6'
   | 'pengaturan'
-  | 'gapoktan';
+  | 'gapoktan'
+  | 'opt';
 
 export interface RoleSubMenuItem {
   label: string;
@@ -111,6 +112,7 @@ export const ROLE_PERMISSIONS: Record<
       '/field-maps',
       '/buku-kas-poktan',
       '/gapoktan',
+      '/opt',
       '/cetak-f6',
       '/verifikasi',
       '/kepala-desa',
@@ -211,6 +213,11 @@ export const ROLE_PERMISSIONS: Record<
         ],
       },
       {
+        label: 'Lapor Hama (OPT)',
+        href: '/opt',
+        iconName: 'opt',
+      },
+      {
         label: 'Laporan & Akun',
         iconName: 'laporan',
         description: 'Rekapitulasi, cetak SPJ & manajemen user',
@@ -272,6 +279,7 @@ export const ROLE_PERMISSIONS: Record<
       '/field-maps',
       '/buku-kas-poktan',
       '/gapoktan',
+      '/opt',
       '/cetak-f6',
       '/verifikasi',
       '/kepala-desa',
@@ -280,6 +288,7 @@ export const ROLE_PERMISSIONS: Record<
     menuItems: [
       { label: 'Workspace BPP', href: '/dashboard', iconName: 'dashboard' },
       { label: 'Monitoring Gapoktan & PUAP', href: '/gapoktan', iconName: 'gapoktan' },
+      { label: 'Laporan Hama & OPT', href: '/opt', iconName: 'opt' },
       {
         label: 'Spasial & Verifikasi',
         iconName: 'peta',
@@ -334,6 +343,7 @@ export const ROLE_PERMISSIONS: Record<
       '/cetak-kalender-tanam',
       '/buku-kas-poktan',
       '/gapoktan',
+      '/opt',
       '/kepala-desa',
       '/editor-kartu-tani',
     ],
@@ -359,6 +369,7 @@ export const ROLE_PERMISSIONS: Record<
       },
       { label: 'Anggota & Petani', href: '/petani', iconName: 'petani' },
       { label: 'Pinjaman PUAP Gapoktan', href: '/gapoktan', iconName: 'gapoktan' },
+      { label: 'Lapor Hama (OPT)', href: '/opt', iconName: 'opt' },
     ],
     canApproveDinas: false,
     canVerifyPpl: false,
@@ -440,6 +451,7 @@ export const ROLE_PERMISSIONS: Record<
       { label: 'Cek Kuota & Kartu Tani', href: '/cek-kuota', iconName: 'cek-kuota' },
       { label: 'Formulir e-RDKK 2027', href: '/pengajuan-erdkk-2027', iconName: 'pengajuan' },
       { label: 'Peta Lahan Saya', href: '/peta', iconName: 'peta' },
+      { label: 'Lapor Hama (OPT)', href: '/opt', iconName: 'opt' },
     ],
     canApproveDinas: false,
     canVerifyPpl: false,

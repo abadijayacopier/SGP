@@ -16,6 +16,7 @@ import '../../../../core/services/sync_service.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/utils/gis_calculator.dart';
 import '../../../pupuk/presentation/screens/kartu_tani_screen.dart';
+import '../../../opt/presentation/screens/laporan_opt_screen.dart';
 import '../../providers/survey_provider.dart';
 
 enum MapLayerType {
@@ -81,6 +82,7 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
   List<Map<String, dynamic>> _geocodeMatches = [];
   LatLng? _searchPinPos;
   String? _searchPinLabel;
+  List<Map<String, dynamic>> _optMarkers = [];
 
   // Titik default Kecamatan Lembeyan, Magetan
   static const LatLng _centerLembeyan = LatLng(-7.7475, 111.3822);
@@ -97,8 +99,26 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
     super.initState();
     _loadMapPreferences();
     _loadRegisteredLahan();
+    _loadOptMarkers();
     // Jangan pindah kamera ke GPS jika sedang deep-link fokus ke sawah petani tertentu
     _initGps(moveCamera: !_hasFocusTarget);
+  }
+
+  Future<void> _loadOptMarkers() async {
+    try {
+      final res = await ApiClient.instance.get('/opt', queryParameters: {'aktifOnly': '1'});
+      if (res.statusCode == 200 && res.data is Map && res.data['success'] == true) {
+        final list = (res.data['data'] as List?) ?? [];
+        if (mounted) {
+          setState(() {
+            _optMarkers = list
+                .map((e) => Map<String, dynamic>.from(e as Map))
+                .where((m) => m['latitude'] != null && m['longitude'] != null)
+                .toList();
+          });
+        }
+      }
+    } catch (_) {}
   }
 
   @override
@@ -1292,6 +1312,79 @@ class _FieldMapScreenState extends ConsumerState<FieldMapScreen> {
                             ),
                             const Icon(Icons.location_on, color: AppColors.danger, size: 30),
                           ],
+                        ),
+                      ),
+                    ),
+
+                  for (final opt in _optMarkers)
+                    Marker(
+                      point: LatLng(
+                        (opt['latitude'] as num).toDouble(),
+                        (opt['longitude'] as num).toDouble(),
+                      ),
+                      width: 34,
+                      height: 34,
+                      child: GestureDetector(
+                        onTap: () {
+                          showModalBottomSheet(
+                            context: context,
+                            backgroundColor: Colors.white,
+                            shape: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                            ),
+                            builder: (bctx) => Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${opt['namaOpt']} (${opt['tingkatSerangan']})',
+                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.danger),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${opt['petaniNama']} · Desa ${opt['desa'] ?? '-'} · ${((opt['luasTerdampakHa'] as num?) ?? 0).toStringAsFixed(2)} Ha',
+                                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                  ),
+                                  if ((opt['rekomendasiPpl']?.toString().isNotEmpty ?? false)) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Solusi PPL: ${opt['rekomendasiPpl']}',
+                                      style: const TextStyle(fontSize: 12, color: AppColors.primaryDark, fontWeight: FontWeight.w600),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
+                                      onPressed: () {
+                                        Navigator.pop(bctx);
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => LaporanOptScreen(initialReportId: opt['id']?.toString()),
+                                          ),
+                                        ).then((_) => _loadOptMarkers());
+                                      },
+                                      icon: const Icon(Icons.bug_report_outlined, size: 16),
+                                      label: const Text('Buka Laporan & Tindak Lanjut'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: AppColors.danger,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                            boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+                          ),
+                          child: const Icon(Icons.bug_report_rounded, color: Colors.white, size: 18),
                         ),
                       ),
                     ),

@@ -38,6 +38,7 @@ const PATH_LABELS: Record<string, string> = {
   '/field-maps': 'Mode Lapangan (Field Maps Android)',
   '/buku-kas-poktan': 'Buku Kas & Jasa Poktan',
   '/gapoktan': 'Gapoktan & Dana PUAP',
+  '/opt': 'Laporan Hama & Penyakit (OPT)',
   '/kepala-desa': 'Data Kepala Desa & Perangkat',
   '/editor-kartu-tani': 'Editor Kartu Anggota Petani (CR-80)',
 };

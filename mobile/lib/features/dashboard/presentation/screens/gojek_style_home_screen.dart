@@ -11,6 +11,7 @@ import '../../../pupuk/presentation/screens/riwayat_tebus_screen.dart';
 import '../../../petani/presentation/screens/petani_list_screen.dart';
 import '../../../jadwal_tanam/presentation/screens/jadwal_tanam_screen.dart';
 import '../../../gapoktan/presentation/screens/gapoktan_puap_screen.dart';
+import '../../../opt/presentation/screens/laporan_opt_screen.dart';
 import '../../../pengajuan/presentation/screens/pengajuan_erdkk_screen.dart';
 import '../../../notifikasi/presentation/screens/notifikasi_screen.dart';
 import '../../../sync/presentation/screens/sync_screen.dart';
@@ -50,6 +51,9 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
   Map<String, dynamic>? _gapoktanSummary;
   bool _gapoktanLoading = false;
 
+  // Peringatan Dini Serangan Hama / Penyakit (OPT)
+  List<Map<String, dynamic>> _optPeringatan = [];
+
   @override
   void initState() {
     super.initState();
@@ -68,10 +72,25 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
       _loadWeather(useDeviceGps: useGpsForWeather),
       _loadRealNeonQuotas(),
       _loadGapoktanSummary(),
+      _loadOptPeringatan(),
       _loadNotifCounts(),
       _loadLahanStats(),
     ]);
     if (mounted) setState(() {});
+  }
+
+  Future<void> _loadOptPeringatan() async {
+    try {
+      final res = await ApiClient.instance.get('/opt', queryParameters: {'aktifOnly': '1'});
+      if (res.statusCode == 200 && res.data is Map && res.data['success'] == true) {
+        final list = (res.data['peringatan'] as List?) ?? [];
+        if (mounted) {
+          setState(() {
+            _optPeringatan = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          });
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadGapoktanSummary() async {
@@ -460,9 +479,14 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
                 // 3. KARTU KUOTA PUPUK REAL NEON
                 _buildNeonQuotaCard(user),
 
+                if (_optPeringatan.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _buildOptEarlyWarningBanner(),
+                ],
+
                 const SizedBox(height: 16),
 
-                // 4. GRID 8 MENU UTAMA RAPI (TERMASUK PENGATURAN, TANPA MENU DUPLIKAT)
+                // 4. GRID MENU UTAMA RAPI (TERMASUK PENGATURAN, TANPA MENU DUPLIKAT)
                 _buildServiceGrid(user),
 
                 const SizedBox(height: 16),
@@ -1026,6 +1050,58 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
     );
   }
 
+  Widget _buildOptEarlyWarningBanner() {
+    final first = _optPeringatan.first;
+    final darurat = first['tingkat'] == 'DARURAT';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: InkWell(
+        onTap: () {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const LaporanOptScreen()))
+              .then((_) => _loadAllDashboardData());
+        },
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: darurat ? const Color(0xFFFFF1F2) : const Color(0xFFFFFBEB),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: darurat ? const Color(0xFFFECDD3) : const Color(0xFFFDE68A)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: darurat ? AppColors.danger : AppColors.accentAmber, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'WASPADA ${first['namaOpt'].toString().toUpperCase()} · DESA ${first['desa'].toString().toUpperCase()}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: darurat ? const Color(0xFF9F1239) : const Color(0xFF92400E),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      first['pesan']?.toString() ?? '',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: AppColors.textMain),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildServiceGrid(AuthUser? user) {
     final bool isPetani = user?.role == UserRole.petani;
     final bool isGapoktan = user?.role == UserRole.gapoktan;
@@ -1050,6 +1126,8 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
         {'title': 'Notifikasi', 'icon': Icons.notifications_active_outlined, 'color': const Color(0xFFD97706), 'screen': const NotifikasiScreen()},
       if (can(AppPermissions.jadwalTanam))
         {'title': 'Jadwal Tanam', 'icon': Icons.event_note_outlined, 'color': const Color(0xFF16A34A), 'screen': const JadwalTanamScreen()},
+      if (can(AppPermissions.laporanOpt) || can(AppPermissions.tindakLanjutOpt))
+        {'title': 'Lapor Hama', 'icon': Icons.bug_report_outlined, 'color': AppColors.danger, 'screen': const LaporanOptScreen()},
       if (!isGapoktan && hasGapoktan) gapoktanTile,
       {'title': 'Pengaturan', 'icon': Icons.settings_outlined, 'color': const Color(0xFF475569), 'screen': const SettingsScreen()},
     ];

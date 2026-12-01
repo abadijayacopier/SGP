@@ -37,6 +37,7 @@ import {
   Wallet,
   Building2,
   Landmark,
+  Bug,
 } from 'lucide-react';
 
 const ICON_MAP: Record<string, any> = {
@@ -57,6 +58,7 @@ const ICON_MAP: Record<string, any> = {
   f6: FileText,
   pengaturan: Settings,
   gapoktan: Landmark,
+  opt: Bug,
 };
 
 export default function Navbar() {

@@ -44,6 +44,8 @@ class AppPermissions {
   static const String gapoktanLihat = 'gapoktan_lihat';
   static const String gapoktanKelola = 'gapoktan_kelola';
   static const String puapTransaksi = 'puap_transaksi';
+  static const String laporanOpt = 'laporan_opt';
+  static const String tindakLanjutOpt = 'tindak_lanjut_opt';
 
   static const List<AppPermissionDef> catalog = [
     AppPermissionDef(
@@ -83,6 +85,12 @@ class AppPermissions {
       group: 'OPERASIONAL',
     ),
     AppPermissionDef(
+      key: laporanOpt,
+      title: 'Laporan Hama & Penyakit (OPT)',
+      subtitle: 'Laporkan serangan hama/penyakit sawah dengan foto & GPS',
+      group: 'OPERASIONAL',
+    ),
+    AppPermissionDef(
       key: gapoktanLihat,
       title: 'Lihat Gapoktan & PUAP',
       subtitle: 'Lihat profil Gapoktan, aturan PUAP desa & monitoring pinjaman',
@@ -98,6 +106,12 @@ class AppPermissions {
       key: verifikasiPpl,
       title: 'Verifikasi Berkas e-RDKK (PPL)',
       subtitle: 'Menyetujui atau menolak tahap verifikasi PPL lapangan',
+      group: 'OTORITAS',
+    ),
+    AppPermissionDef(
+      key: tindakLanjutOpt,
+      title: 'Tindak Lanjut OPT & Peringatan BPP',
+      subtitle: 'Beri solusi pengendalian hama, catat ke Jadwal Tanam & kirim peringatan',
       group: 'OTORITAS',
     ),
     AppPermissionDef(
@@ -144,6 +158,8 @@ class AppPermissions {
         jadwalTanam,
         notifikasi,
         gapoktanLihat,
+        laporanOpt,
+        tindakLanjutOpt,
       ];
     }
     if (r.contains('GAPOKTAN')) {
@@ -155,6 +171,7 @@ class AppPermissions {
         gapoktanLihat,
         gapoktanKelola,
         puapTransaksi,
+        laporanOpt,
       ];
     }
     if (r.contains('POKTAN')) {
@@ -167,6 +184,7 @@ class AppPermissions {
         jadwalTanam,
         notifikasi,
         gapoktanLihat,
+        laporanOpt,
       ];
     }
     if (r.contains('KIOS')) {
@@ -175,6 +193,7 @@ class AppPermissions {
         kartuTani,
         kuotaTebus,
         notifikasi,
+        laporanOpt,
       ];
     }
     return [
@@ -184,6 +203,7 @@ class AppPermissions {
       pengajuanErdkk,
       jadwalTanam,
       notifikasi,
+      laporanOpt,
     ];
   }
 

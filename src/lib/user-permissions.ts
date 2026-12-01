@@ -14,6 +14,8 @@ export const ALL_PERMISSION_KEYS = [
   'gapoktan_lihat',
   'gapoktan_kelola',
   'puap_transaksi',
+  'laporan_opt',
+  'tindak_lanjut_opt',
 ] as const;
 
 export type PermissionKey = (typeof ALL_PERMISSION_KEYS)[number];
@@ -36,6 +38,8 @@ export function getDefaultPermissionsForRole(role: string): string[] {
       'jadwal_tanam',
       'notifikasi',
       'gapoktan_lihat',
+      'laporan_opt',
+      'tindak_lanjut_opt',
     ];
   }
   if (r.includes('GAPOKTAN')) {
@@ -47,6 +51,7 @@ export function getDefaultPermissionsForRole(role: string): string[] {
       'gapoktan_lihat',
       'gapoktan_kelola',
       'puap_transaksi',
+      'laporan_opt',
     ];
   }
   if (r.includes('POKTAN')) {
@@ -59,13 +64,14 @@ export function getDefaultPermissionsForRole(role: string): string[] {
       'jadwal_tanam',
       'notifikasi',
       'gapoktan_lihat',
+      'laporan_opt',
     ];
   }
   if (r.includes('KIOS')) {
     return ['daftar_petani', 'kartu_tani', 'kuota_tebus', 'notifikasi'];
   }
   // PETANI
-  return ['peta_gis', 'kartu_tani', 'kuota_tebus', 'pengajuan_erdkk', 'jadwal_tanam', 'notifikasi'];
+  return ['peta_gis', 'kartu_tani', 'kuota_tebus', 'pengajuan_erdkk', 'jadwal_tanam', 'notifikasi', 'laporan_opt'];
 }
 
 let permissionsTableEnsured = false;

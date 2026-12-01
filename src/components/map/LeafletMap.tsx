@@ -80,6 +80,14 @@ const desaCenterIcon = L.divIcon({
   iconAnchor: [15, 15],
 });
 
+// Marker Sebaran Serangan Hama / Penyakit (OPT) Aktif
+const optPinIcon = L.divIcon({
+  className: 'custom-opt-marker',
+  html: `<div style="background-color: #e11d48; color: #ffffff; border: 2px solid #ffffff; border-radius: 9999px; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 13px; box-shadow: 0 0 0 5px rgba(225,29,72,0.25), 0 3px 8px rgba(0,0,0,0.45);">!</div>`,
+  iconSize: [28, 28],
+  iconAnchor: [14, 14],
+});
+
 export interface LahanItem {
   id: string;
   kodeLahan: string;
@@ -402,6 +410,24 @@ export default function LeafletMap({
       .slice(0, 5);
     return { lahanMatches };
   }, [mapSearchText, lahanList]);
+
+  const [optPins, setOptPins] = useState<any[]>([]);
+  useEffect(() => {
+    fetch('/api/opt?aktifOnly=1', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.success && Array.isArray(j.data)) {
+          setOptPins(
+            j.data.filter(
+              (item: any) =>
+                typeof item.latitude === 'number' &&
+                typeof item.longitude === 'number'
+            )
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Debounced Live Global Geocoding via Internal /api/geocode (Google Maps-like)
   useEffect(() => {
@@ -1307,6 +1333,34 @@ export default function LeafletMap({
             </Popup>
           </Marker>
         )}
+
+        {/* Marker Sebaran Serangan OPT Aktif */}
+        {optPins.map((opt) => (
+          <Marker
+            key={`opt-${opt.id}`}
+            position={[opt.latitude, opt.longitude]}
+            icon={optPinIcon}
+          >
+            <Popup>
+              <div className="p-1 text-xs space-y-1 max-w-[220px]">
+                <div className="font-extrabold text-rose-700">
+                  {opt.namaOpt} ({opt.tingkatSerangan})
+                </div>
+                <div className="text-slate-700 font-semibold">
+                  {opt.petaniNama} · Desa {opt.desa || '-'}
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  Status: <b>{String(opt.status).replace('_', ' ')}</b> · {Number(opt.luasTerdampakHa || 0).toFixed(2)} Ha
+                </div>
+                {opt.rekomendasiPpl && (
+                  <div className="text-[11px] text-emerald-700 bg-emerald-50 p-1.5 rounded">
+                    Solusi PPL: {opt.rekomendasiPpl}
+                  </div>
+                )}
+              </div>
+            </Popup>
+          </Marker>
+        ))}
 
         {/* Render polygon yang sedang digambar user */}
         {drawingPoints.length > 0 && (
