@@ -472,7 +472,7 @@ class _GapoktanPuapScreenState extends State<GapoktanPuapScreen>
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
-                        color: active ? AppColors.textPrimary : Colors.white,
+                        color: active ? const Color(0xFF0F172A) : Colors.white,
                       ),
                     ),
                     const SizedBox(height: 2),
