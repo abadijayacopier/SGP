@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
   Stethoscope,
-  CalendarCheck2,
+  CalendarCheck,
   Megaphone,
   Eye,
 } from 'lucide-react';
@@ -676,7 +676,7 @@ function DetailOptModal({
             )}
             {data.jadwalTanamId && (
               <p className="text-[11px] text-emerald-700 flex items-center gap-1">
-                <CalendarCheck2 size={13} /> Tercatat otomatis ke Jadwal Tanam Petani
+                <CalendarCheck size={13} /> Tercatat otomatis ke Jadwal Tanam Petani
               </p>
             )}
           </div>
