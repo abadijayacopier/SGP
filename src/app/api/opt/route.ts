@@ -249,11 +249,16 @@ export async function POST(req: Request) {
           lahanId = chosenLahan.id;
           namaLahan = namaLahan || chosenLahan.namaLahan;
           komoditas = chosenLahan.komoditas || komoditas;
-          if ((lat === null || lng === null) && chosenLahan.polygonCoords) {
-            const center = computePolygonCentroid(chosenLahan.polygonCoords);
-            if (center) {
-              lat = center.lat;
-              lng = center.lng;
+          if (lat === null || lng === null) {
+            if (chosenLahan.centerLat && chosenLahan.centerLng) {
+              lat = chosenLahan.centerLat;
+              lng = chosenLahan.centerLng;
+            } else if (chosenLahan.coordinates) {
+              const center = computePolygonCentroid(chosenLahan.coordinates);
+              if (center) {
+                lat = center.lat;
+                lng = center.lng;
+              }
             }
           }
         }
