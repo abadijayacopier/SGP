@@ -36,6 +36,7 @@ import {
   Settings,
   Wallet,
   Building2,
+  Landmark,
 } from 'lucide-react';
 
 const ICON_MAP: Record<string, any> = {
@@ -55,6 +56,7 @@ const ICON_MAP: Record<string, any> = {
   'kepala-desa': Building2,
   f6: FileText,
   pengaturan: Settings,
+  gapoktan: Landmark,
 };
 
 export default function Navbar() {

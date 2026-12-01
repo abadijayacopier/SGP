@@ -10,6 +10,7 @@ enum UserRole {
   admin,
   ppl,
   poktan,
+  gapoktan,
   kios,
   guest,
 }
@@ -40,6 +41,9 @@ class AppPermissions {
   static const String jadwalTanam = 'jadwal_tanam';
   static const String notifikasi = 'notifikasi';
   static const String manajemenUser = 'manajemen_user';
+  static const String gapoktanLihat = 'gapoktan_lihat';
+  static const String gapoktanKelola = 'gapoktan_kelola';
+  static const String puapTransaksi = 'puap_transaksi';
 
   static const List<AppPermissionDef> catalog = [
     AppPermissionDef(
@@ -79,6 +83,12 @@ class AppPermissions {
       group: 'OPERASIONAL',
     ),
     AppPermissionDef(
+      key: gapoktanLihat,
+      title: 'Lihat Gapoktan & PUAP',
+      subtitle: 'Lihat profil Gapoktan, aturan PUAP desa & monitoring pinjaman',
+      group: 'OPERASIONAL',
+    ),
+    AppPermissionDef(
       key: notifikasi,
       title: 'Notifikasi & Peringatan BPP',
       subtitle: 'Lihat pemberitahuan verifikasi dan aktivitas lapangan',
@@ -94,6 +104,18 @@ class AppPermissions {
       key: pengesahanDinas,
       title: 'Pengesahan SK Kuota (Admin Dinas)',
       subtitle: 'Mengesahkan SK kuota pupuk & menerbitkan alokasi otomatis',
+      group: 'OTORITAS',
+    ),
+    AppPermissionDef(
+      key: gapoktanKelola,
+      title: 'Kelola Gapoktan & Aturan PUAP',
+      subtitle: 'Ubah profil Gapoktan, Poktan naungan & aturan PUAP per desa',
+      group: 'OTORITAS',
+    ),
+    AppPermissionDef(
+      key: puapTransaksi,
+      title: 'Transaksi PUAP (Cair & Angsuran)',
+      subtitle: 'Setujui, cairkan dana PUAP, catat angsuran & buku kas bergulir',
       group: 'OTORITAS',
     ),
     AppPermissionDef(
@@ -121,6 +143,18 @@ class AppPermissions {
         verifikasiPpl,
         jadwalTanam,
         notifikasi,
+        gapoktanLihat,
+      ];
+    }
+    if (r.contains('GAPOKTAN')) {
+      return [
+        daftarPetani,
+        kartuTani,
+        jadwalTanam,
+        notifikasi,
+        gapoktanLihat,
+        gapoktanKelola,
+        puapTransaksi,
       ];
     }
     if (r.contains('POKTAN')) {
@@ -132,6 +166,7 @@ class AppPermissions {
         pengajuanErdkk,
         jadwalTanam,
         notifikasi,
+        gapoktanLihat,
       ];
     }
     if (r.contains('KIOS')) {
@@ -158,6 +193,8 @@ class AppPermissions {
         return defaultForRoleCode('ADMIN_DINAS');
       case UserRole.ppl:
         return defaultForRoleCode('PPL');
+      case UserRole.gapoktan:
+        return defaultForRoleCode('GAPOKTAN');
       case UserRole.poktan:
         return defaultForRoleCode('POKTAN');
       case UserRole.kios:
@@ -250,6 +287,8 @@ class AuthUser {
       r = UserRole.ppl;
     } else if (rStr.contains('ADMIN') || rStr.contains('DINAS')) {
       r = UserRole.admin;
+    } else if (rStr.contains('GAPOKTAN')) {
+      r = UserRole.gapoktan;
     } else if (rStr.contains('POKTAN')) {
       r = UserRole.poktan;
     } else if (rStr.contains('KIOS')) {
@@ -455,6 +494,8 @@ class AuthSessionService {
           r = UserRole.admin;
         } else if (rawRole.contains('PPL') || rawRole.contains('SURVEYOR')) {
           r = UserRole.ppl;
+        } else if (rawRole.contains('GAPOKTAN')) {
+          r = UserRole.gapoktan;
         } else if (rawRole.contains('POKTAN')) {
           r = UserRole.poktan;
         } else if (rawRole.contains('KIOS')) {

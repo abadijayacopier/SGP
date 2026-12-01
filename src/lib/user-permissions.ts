@@ -11,6 +11,9 @@ export const ALL_PERMISSION_KEYS = [
   'jadwal_tanam',
   'notifikasi',
   'manajemen_user',
+  'gapoktan_lihat',
+  'gapoktan_kelola',
+  'puap_transaksi',
 ] as const;
 
 export type PermissionKey = (typeof ALL_PERMISSION_KEYS)[number];
@@ -32,6 +35,18 @@ export function getDefaultPermissionsForRole(role: string): string[] {
       'verifikasi_ppl',
       'jadwal_tanam',
       'notifikasi',
+      'gapoktan_lihat',
+    ];
+  }
+  if (r.includes('GAPOKTAN')) {
+    return [
+      'daftar_petani',
+      'kartu_tani',
+      'jadwal_tanam',
+      'notifikasi',
+      'gapoktan_lihat',
+      'gapoktan_kelola',
+      'puap_transaksi',
     ];
   }
   if (r.includes('POKTAN')) {
@@ -43,6 +58,7 @@ export function getDefaultPermissionsForRole(role: string): string[] {
       'pengajuan_erdkk',
       'jadwal_tanam',
       'notifikasi',
+      'gapoktan_lihat',
     ];
   }
   if (r.includes('KIOS')) {

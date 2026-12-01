@@ -62,6 +62,11 @@ const ROLE_BADGE_MAP: Record<UserRole, { label: string; badge: string; avatar: s
     badge: 'bg-emerald-100 text-emerald-800 border-emerald-300',
     avatar: 'PK',
   },
+  GAPOKTAN: {
+    label: 'Pengurus Gapoktan / LKM-A',
+    badge: 'bg-teal-100 text-teal-800 border-teal-300',
+    avatar: 'GP',
+  },
   KIOS: {
     label: 'Kios Pupuk Lengkap (KPL)',
     badge: 'bg-amber-100 text-amber-800 border-amber-300',
@@ -648,6 +653,7 @@ export default function UsersManagementPage() {
               { id: 'ADMIN_DINAS', label: 'Admin Kecamatan' },
               { id: 'PPL', label: 'Petugas PPL' },
               { id: 'POKTAN', label: 'Pengurus Poktan' },
+              { id: 'GAPOKTAN', label: 'Pengurus Gapoktan' },
               { id: 'KIOS', label: 'Kios KPL' },
               { id: 'SURVEYOR', label: 'Petugas Surveyor' },
             ].map((tab) => (
@@ -943,6 +949,7 @@ export default function UsersManagementPage() {
                     <option value="ADMIN_DINAS">Admin Kecamatan Lembeyan</option>
                     <option value="PPL">Penyuluh Lapangan (PPL)</option>
                     <option value="POKTAN">Pengurus Kelompok Tani (Poktan)</option>
+                    <option value="GAPOKTAN">Pengurus Gapoktan / LKM-A (per Desa)</option>
                     <option value="KIOS">Petugas Kios Resmi (KPL)</option>
                     <option value="SURVEYOR">Petugas Surveyor Lapangan</option>
                   </select>
@@ -980,11 +987,14 @@ export default function UsersManagementPage() {
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: BPP Kec. Lembeyan"
+                    placeholder={formData.role === 'GAPOKTAN' ? 'Isi nama desa persis, contoh: Kediren' : 'Contoh: BPP Kec. Lembeyan'}
                     value={formData.wilayah}
                     onChange={(e) => setFormData({ ...formData, wilayah: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500"
                   />
+                  {formData.role === 'GAPOKTAN' && (
+                    <p className="mt-1 text-[11px] text-teal-700">Akun Gapoktan hanya bisa mengakses data Gapoktan di desa ini.</p>
+                  )}
                 </div>
 
                 <div>

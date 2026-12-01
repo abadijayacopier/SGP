@@ -10,6 +10,7 @@ import '../../../pupuk/presentation/screens/kartu_tani_screen.dart';
 import '../../../pupuk/presentation/screens/riwayat_tebus_screen.dart';
 import '../../../petani/presentation/screens/petani_list_screen.dart';
 import '../../../jadwal_tanam/presentation/screens/jadwal_tanam_screen.dart';
+import '../../../gapoktan/presentation/screens/gapoktan_puap_screen.dart';
 import '../../../pengajuan/presentation/screens/pengajuan_erdkk_screen.dart';
 import '../../../notifikasi/presentation/screens/notifikasi_screen.dart';
 import '../../../sync/presentation/screens/sync_screen.dart';
@@ -831,6 +832,8 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
         {'title': 'Notifikasi', 'icon': Icons.notifications_active_outlined, 'color': const Color(0xFFD97706), 'screen': const NotifikasiScreen()},
       if (can(AppPermissions.jadwalTanam))
         {'title': 'Jadwal Tanam', 'icon': Icons.event_note_outlined, 'color': const Color(0xFF16A34A), 'screen': const JadwalTanamScreen()},
+      if (can(AppPermissions.gapoktanLihat) || can(AppPermissions.gapoktanKelola) || can(AppPermissions.puapTransaksi))
+        {'title': 'Gapoktan PUAP', 'icon': Icons.account_balance_outlined, 'color': const Color(0xFF0F766E), 'screen': const GapoktanPuapScreen()},
       {'title': 'Pengaturan', 'icon': Icons.settings_outlined, 'color': const Color(0xFF475569), 'screen': const SettingsScreen()},
     ];
     final services = allServices;

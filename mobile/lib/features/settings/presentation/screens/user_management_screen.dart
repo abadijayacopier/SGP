@@ -28,6 +28,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     {'value': 'ADMIN_DINAS', 'label': 'Admin Dinas'},
     {'value': 'PPL', 'label': 'Penyuluh (PPL)'},
     {'value': 'POKTAN', 'label': 'Poktan'},
+    {'value': 'GAPOKTAN', 'label': 'Gapoktan'},
     {'value': 'KIOS', 'label': 'Kios KPL'},
   ];
 
@@ -118,6 +119,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         return AppColors.accentBlue;
       case 'POKTAN':
         return const Color(0xFF0F766E);
+      case 'GAPOKTAN':
+        return const Color(0xFF047857);
       case 'KIOS':
         return AppColors.accentAmber;
       default:
@@ -133,6 +136,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         return 'Penyuluh (PPL)';
       case 'POKTAN':
         return 'Pengurus Poktan';
+      case 'GAPOKTAN':
+        return 'Pengurus Gapoktan / LKM-A';
       case 'KIOS':
         return 'Kios Pupuk (KPL)';
       default:
@@ -463,7 +468,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     final wilayahCtrl = TextEditingController(text: existing?['wilayah']?.toString() ?? 'Kecamatan Lembeyan');
     final kiosCtrl = TextEditingController(text: existing?['kiosName']?.toString() ?? '');
     String selectedRole = existing?['role']?.toString() ?? 'PPL';
-    if (!['ADMIN_DINAS', 'PPL', 'POKTAN', 'KIOS'].contains(selectedRole)) {
+    if (!['ADMIN_DINAS', 'PPL', 'POKTAN', 'GAPOKTAN', 'KIOS'].contains(selectedRole)) {
       selectedRole = 'PPL';
     }
     String? selectedPoktanId = existing?['poktanId']?.toString();
@@ -536,6 +541,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                             DropdownMenuItem(value: 'ADMIN_DINAS', child: Text('Admin Dinas / Koordinator BPP')),
                             DropdownMenuItem(value: 'PPL', child: Text('Penyuluh Lapangan (PPL)')),
                             DropdownMenuItem(value: 'POKTAN', child: Text('Pengurus Kelompok Tani (Poktan)')),
+                            DropdownMenuItem(value: 'GAPOKTAN', child: Text('Pengurus Gapoktan / LKM-A (per Desa)')),
                             DropdownMenuItem(value: 'KIOS', child: Text('Kios Pupuk Lengkap (KPL)')),
                           ],
                           onChanged: (v) {

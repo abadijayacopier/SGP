@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
-export type UserRole = 'ADMIN_DINAS' | 'PPL' | 'POKTAN' | 'KIOS' | 'PETANI' | 'SURVEYOR';
+export type UserRole = 'ADMIN_DINAS' | 'PPL' | 'POKTAN' | 'GAPOKTAN' | 'KIOS' | 'PETANI' | 'SURVEYOR';
 
 export interface UserSession {
   id?: string;
@@ -44,7 +44,8 @@ export type RoleMenuIcon =
   | 'buku-kas'
   | 'kepala-desa'
   | 'f6'
-  | 'pengaturan';
+  | 'pengaturan'
+  | 'gapoktan';
 
 export interface RoleSubMenuItem {
   label: string;
@@ -109,6 +110,7 @@ export const ROLE_PERMISSIONS: Record<
       '/pengaturan',
       '/field-maps',
       '/buku-kas-poktan',
+      '/gapoktan',
       '/cetak-f6',
       '/verifikasi',
       '/kepala-desa',
@@ -200,6 +202,12 @@ export const ROLE_PERMISSIONS: Record<
             iconName: 'buku-kas',
             description: 'Buku kas penerimaan & pengeluaran Poktan',
           },
+          {
+            label: 'Gapoktan & Dana PUAP',
+            href: '/gapoktan',
+            iconName: 'gapoktan',
+            description: 'Gapoktan per desa, aturan & pencairan PUAP',
+          },
         ],
       },
       {
@@ -263,6 +271,7 @@ export const ROLE_PERMISSIONS: Record<
       '/pengaturan',
       '/field-maps',
       '/buku-kas-poktan',
+      '/gapoktan',
       '/cetak-f6',
       '/verifikasi',
       '/kepala-desa',
@@ -270,6 +279,7 @@ export const ROLE_PERMISSIONS: Record<
     ],
     menuItems: [
       { label: 'Workspace BPP', href: '/dashboard', iconName: 'dashboard' },
+      { label: 'Monitoring Gapoktan & PUAP', href: '/gapoktan', iconName: 'gapoktan' },
       {
         label: 'Spasial & Verifikasi',
         iconName: 'peta',
@@ -323,6 +333,7 @@ export const ROLE_PERMISSIONS: Record<
       '/cetak-erdkk',
       '/cetak-kalender-tanam',
       '/buku-kas-poktan',
+      '/gapoktan',
       '/kepala-desa',
       '/editor-kartu-tani',
     ],
@@ -347,10 +358,32 @@ export const ROLE_PERMISSIONS: Record<
         ],
       },
       { label: 'Anggota & Petani', href: '/petani', iconName: 'petani' },
+      { label: 'Pinjaman PUAP Gapoktan', href: '/gapoktan', iconName: 'gapoktan' },
     ],
     canApproveDinas: false,
     canVerifyPpl: false,
     canSubmitPengajuan: true,
+    canManageUsers: false,
+    canManageKios: false,
+    canDigitasiGis: false,
+    canDistributePupuk: false,
+  },
+  GAPOKTAN: {
+    label: 'Pengurus Gapoktan / LKM-A',
+    groupName: 'Gabungan Kelompok Tani Desa',
+    themeColor: 'teal',
+    description:
+      'Khusus pengurus Gapoktan desa: mengelola Poktan naungan, aturan PUAP desa, pengajuan & pencairan dana PUAP, angsuran, dan buku kas dana bergulir. Data dibatasi pada desanya sendiri.',
+    defaultPath: '/gapoktan',
+    allowedPaths: ['/gapoktan', '/dashboard', '/petani', '/profil', '/buku-kas-poktan'],
+    menuItems: [
+      { label: 'Gapoktan & Dana PUAP', href: '/gapoktan', iconName: 'gapoktan' },
+      { label: 'Anggota & Petani', href: '/petani', iconName: 'petani' },
+      { label: 'Dashboard', href: '/dashboard', iconName: 'dashboard' },
+    ],
+    canApproveDinas: false,
+    canVerifyPpl: false,
+    canSubmitPengajuan: false,
     canManageUsers: false,
     canManageKios: false,
     canDigitasiGis: false,
@@ -465,6 +498,15 @@ export const DEMO_USERS: Record<Exclude<UserRole, 'PETANI'>, UserSession> = {
     wilayah: 'Desa Kediren, Kec. Lembeyan',
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-300',
     avatarText: 'PK',
+  },
+  GAPOKTAN: {
+    username: 'gapoktan_desa',
+    name: 'Pengurus Gapoktan',
+    role: 'GAPOKTAN',
+    roleLabel: 'Pengurus Gapoktan / LKM-A',
+    wilayah: '',
+    badgeColor: 'bg-teal-100 text-teal-800 border-teal-300',
+    avatarText: 'GP',
   },
   KIOS: {
     username: 'kios_bumisubur',

@@ -12,6 +12,8 @@ export function getDefaultNipForRole(role: string, usernameOrNik?: string): stri
       return 'NIP. 19850412 201101 2 008';
     case 'POKTAN':
       return 'Reg. Poktan: 521/014/LMB/2026';
+    case 'GAPOKTAN':
+      return 'Reg. Gapoktan / LKM-A';
     case 'KIOS':
       return 'Reg. KPL: KPL-LMB-008/2026';
     case 'PETANI':

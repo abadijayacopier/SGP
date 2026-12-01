@@ -323,6 +323,63 @@ class BluetoothPrinterService {
 
     return printRawBytes(b.build());
   }
+
+  /// Cetak kuitansi Pencairan atau Angsuran PUAP Gapoktan (58mm / 80mm)
+  Future<Map<String, dynamic>> printKuitansiPuap({
+    required String judul,
+    required String namaGapoktan,
+    required String desa,
+    required List<MapEntry<String, String>> rincian,
+    required String totalLabel,
+    required String totalValue,
+    String? catatan,
+  }) async {
+    await ensureLoaded();
+    final b = _EscPosBuilder(charsPerLine);
+
+    b
+      ..init()
+      ..alignCenter()
+      ..bold(true)
+      ..doubleHeight(true)
+      ..line(namaGapoktan.toUpperCase())
+      ..doubleHeight(false)
+      ..line(judul.toUpperCase())
+      ..bold(false)
+      ..line('Desa $desa - Kec. Lembeyan')
+      ..divider('=')
+      ..alignLeft();
+
+    for (final item in rincian) {
+      b.row(item.key, item.value);
+    }
+
+    b
+      ..divider('=')
+      ..bold(true)
+      ..row(totalLabel, totalValue)
+      ..bold(false);
+
+    if (catatan != null && catatan.trim().isNotEmpty) {
+      b
+        ..divider('-')
+        ..line('Cat: ${catatan.trim()}');
+    }
+
+    b
+      ..divider('-')
+      ..alignCenter()
+      ..line('Dana Bergulir PUAP / LKM-A')
+      ..line('Tercatat Real-Time SGP Lembeyan')
+      ..line('')
+      ..line('Penerima          Bendahara')
+      ..line('')
+      ..line('(________)        (________)')
+      ..feed(4)
+      ..cut();
+
+    return printRawBytes(b.build());
+  }
 }
 
 class _EscPosBuilder {

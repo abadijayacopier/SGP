@@ -29,6 +29,11 @@ const ROLE_META: Record<
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-300',
     avatarText: 'PK',
   },
+  GAPOKTAN: {
+    roleLabel: 'Pengurus Gapoktan / LKM-A',
+    badgeColor: 'bg-teal-100 text-teal-800 border-teal-300',
+    avatarText: 'GP',
+  },
   KIOS: {
     roleLabel: 'Petugas Kios Resmi (KPL)',
     badgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
