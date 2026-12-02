@@ -3,9 +3,17 @@ import 'core/constants/app_colors.dart';
 import 'core/services/auth_session_service.dart';
 import 'features/dashboard/presentation/screens/gojek_style_home_screen.dart';
 import 'features/auth/presentation/screens/unified_login_screen.dart';
+import 'features/auth/presentation/screens/smart_farm_splash_screen.dart';
 
-class PertanianApp extends StatelessWidget {
+class PertanianApp extends StatefulWidget {
   const PertanianApp({super.key});
+
+  @override
+  State<PertanianApp> createState() => _PertanianAppState();
+}
+
+class _PertanianAppState extends State<PertanianApp> {
+  bool _showSplash = true;
 
   @override
   Widget build(BuildContext context) {
@@ -25,14 +33,27 @@ class PertanianApp extends StatelessWidget {
           centerTitle: false,
         ),
       ),
-      home: ValueListenableBuilder<AuthUser?>(
-        valueListenable: AuthSessionService.instance.currentUserNotifier,
-        builder: (context, user, _) {
-          if (user != null) {
-            return const GojekStyleHomeScreen();
-          }
-          return const UnifiedLoginScreen();
-        },
+      home: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 500),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: _showSplash
+            ? SmartFarmSplashScreen(
+                key: const ValueKey('smart_farm_splash'),
+                onFinished: () {
+                  if (mounted) setState(() => _showSplash = false);
+                },
+              )
+            : ValueListenableBuilder<AuthUser?>(
+                key: const ValueKey('app_root'),
+                valueListenable: AuthSessionService.instance.currentUserNotifier,
+                builder: (context, user, _) {
+                  if (user != null) {
+                    return const GojekStyleHomeScreen();
+                  }
+                  return const UnifiedLoginScreen();
+                },
+              ),
       ),
     );
   }
