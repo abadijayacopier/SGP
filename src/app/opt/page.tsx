@@ -15,6 +15,11 @@ import {
   CalendarCheck,
   Megaphone,
   Eye,
+  ScanSearch,
+  Sparkles,
+  Camera,
+  Loader2,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { showSuccess, showError, showConfirm } from '@/lib/sweetalert';
@@ -82,8 +87,18 @@ export default function OptPage() {
   const [search, setSearch] = useState('');
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [aiStatus, setAiStatus] = useState<{ aiConfigured: boolean; model: string; totalScans: number } | null>(null);
   const [warnOpen, setWarnOpen] = useState(false);
   const [detail, setDetail] = useState<any | null>(null);
+
+  useEffect(() => {
+    fetch('/api/opt/diagnosa', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.success && j.data) setAiStatus(j.data);
+      })
+      .catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -135,9 +150,24 @@ export default function OptPage() {
             <Bug size={22} />
           </div>
           <div>
-            <h1 className="text-lg font-extrabold text-slate-900">Laporan Hama & Penyakit (OPT)</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-extrabold text-slate-900">Laporan Hama & Penyakit (OPT)</h1>
+              {aiStatus && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
+                    aiStatus.aiConfigured
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-sky-50 text-sky-800 border-sky-200'
+                  }`}
+                >
+                  <Sparkles size={11} />
+                  {aiStatus.aiConfigured ? 'Gemini AI Vision Aktif' : 'Sistem Pakar BPP Siap'}
+                  {aiStatus.totalScans > 0 ? ` · ${aiStatus.totalScans} scan` : ''}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500">
-              Pelaporan gejala sawah, tindak lanjut PPL, peta sebaran GIS & catat otomatis ke Jadwal Tanam
+              Smart OPT AI Scanner, pelaporan gejala sawah, tindak lanjut PPL, peta sebaran GIS & catat otomatis ke Jadwal Tanam
             </p>
           </div>
         </div>
@@ -158,9 +188,9 @@ export default function OptPage() {
           )}
           <button
             onClick={() => setCreateOpen(true)}
-            className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1"
+            className="px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center gap-1 shadow-xs"
           >
-            <Plus size={14} /> Lapor Serangan OPT
+            <ScanSearch size={14} /> Scan Foto AI & Lapor OPT
           </button>
         </div>
       </div>
@@ -383,6 +413,49 @@ function CreateOptModal({
   const [gejala, setGejala] = useState('');
   const [foto, setFoto] = useState('');
   const [saving, setSaving] = useState(false);
+  const [scanningAi, setScanningAi] = useState(false);
+  const [aiResult, setAiResult] = useState<any | null>(null);
+
+  const runAiScan = async (overrideFoto?: string) => {
+    const imgToUse = overrideFoto ?? foto;
+    if (!imgToUse && !gejala.trim()) {
+      showError('Data Belum Cukup', 'Unggah foto gejala tanaman atau isi teks gejala terlebih dahulu.');
+      return;
+    }
+    setScanningAi(true);
+    try {
+      const j = await api('/api/opt/diagnosa', 'POST', {
+        imageBase64: imgToUse,
+        komoditas,
+        gejala,
+        desa,
+        luasHa: Number(luas) || 0,
+        pelapor: currentUser.name,
+      });
+      const res = j.data;
+      setAiResult(res);
+
+      // Cocokkan dengan katalog resmi jika ada, atau gunakan hasil AI langsung
+      const match = katalog.find(
+        (k) => k.nama.toLowerCase() === String(res.namaOpt || '').toLowerCase()
+      );
+      if (match) {
+        setNamaOpt(match.nama);
+        setKategoriOpt(match.kategori);
+      } else if (res.namaOpt) {
+        setNamaOpt(res.namaOpt);
+        setKategoriOpt(res.kategoriOpt || 'HAMA');
+      }
+      if (res.tingkatSerangan) setTingkat(res.tingkatSerangan);
+      if (res.ringkasanGejala && !gejala.trim()) {
+        setGejala(res.ringkasanGejala);
+      }
+    } catch (e: any) {
+      showError('Analisa AI Gagal', e.message);
+    } finally {
+      setScanningAi(false);
+    }
+  };
 
   useEffect(() => {
     fetch('/api/petani')
@@ -466,11 +539,100 @@ function CreateOptModal({
           </div>
         )}
 
+        {/* Smart OPT AI Scanner Card */}
+        <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/70 to-white border border-emerald-200 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
+                <ScanSearch size={16} />
+              </div>
+              <div>
+                <div className="font-extrabold text-emerald-950 text-xs">Smart OPT AI Scanner (Gemini Vision)</div>
+                <div className="text-[11px] text-emerald-700">
+                  Foto daun/batang terserang lalu analisa otomatis jenis hama, tingkat serangan & solusi cepat
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="px-3 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-800 font-bold inline-flex items-center gap-1.5 cursor-pointer hover:bg-emerald-50">
+              <Camera size={14} />
+              <span>{foto ? 'Ganti Foto Tanaman' : 'Pilih / Ambil Foto Gejala'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const compressed = await compressImage(file);
+                  setFoto(compressed);
+                }}
+              />
+            </label>
+
+            <button
+              type="button"
+              disabled={scanningAi || (!foto && !gejala.trim())}
+              onClick={() => runAiScan()}
+              className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {scanningAi ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+              <span>{scanningAi ? 'Menganalisa Foto...' : 'Analisa dengan AI OPT'}</span>
+            </button>
+          </div>
+
+          {foto && (
+            <img
+              src={foto}
+              alt="Preview Foto Gejala"
+              className="max-h-40 rounded-xl border border-emerald-200 object-cover"
+            />
+          )}
+
+          {aiResult && (
+            <div className="p-3 rounded-xl bg-white border border-emerald-200 space-y-1.5 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="font-extrabold text-emerald-900 text-xs flex items-center gap-1">
+                  <ShieldCheck size={14} className="text-emerald-600" />
+                  Indikasi: {aiResult.namaOpt}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                    Keyakinan {aiResult.confidence}%
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px]">
+                    {aiResult.source === 'GEMINI_AI' ? 'Gemini AI' : 'Sistem Pakar'}
+                  </span>
+                </div>
+              </div>
+              {aiResult.ringkasanGejala && (
+                <p className="text-[11px] text-slate-600">{aiResult.ringkasanGejala}</p>
+              )}
+              <div className="p-2 rounded-lg bg-emerald-50/70 text-[11px] text-emerald-950 space-y-0.5">
+                <div>
+                  <strong>Penanganan Cepat:</strong> {aiResult.rekomendasiCepat}
+                </div>
+                <div>
+                  <strong>Anjuran Bahan / Dosis:</strong> {aiResult.pestisidaDosis}
+                </div>
+              </div>
+              {aiResult.fallbackReason && (
+                <p className="text-[10px] text-amber-700">{aiResult.fallbackReason}</p>
+              )}
+              <p className="text-[10px] text-slate-400 italic">{aiResult.catatanVerifikasiPpl}</p>
+            </div>
+          )}
+        </div>
+
         <div>
           <label className="font-bold text-slate-600 block mb-1">Jenis Hama / Penyakit (OPT)</label>
           <select
-            value={namaOpt}
+            value={katalog.some((k) => k.nama === namaOpt) ? namaOpt : '__CUSTOM__'}
             onChange={(e) => {
+              if (e.target.value === '__CUSTOM__') return;
               setNamaOpt(e.target.value);
               const hit = katalog.find((k) => k.nama === e.target.value);
               if (hit) {
@@ -485,6 +647,9 @@ function CreateOptModal({
                 [{k.kategori}] {k.nama} ({k.komoditas})
               </option>
             ))}
+            {!katalog.some((k) => k.nama === namaOpt) && (
+              <option value="__CUSTOM__">[Hasil AI] {namaOpt}</option>
+            )}
           </select>
         </div>
 
@@ -523,15 +688,6 @@ function CreateOptModal({
           onChange={(e) => setGejala(e.target.value)}
           className={inputCls}
         />
-
-        <div>
-          <label className="font-bold text-slate-600 block mb-1">Foto Gejala Tanaman / Hama</label>
-          <input
-            type="file"
-            accept="image/*"
-            onChange={async (e) => e.target.files?.[0] && setFoto(await compressImage(e.target.files[0]))}
-          />
-        </div>
 
         <button
           disabled={saving}
@@ -624,6 +780,33 @@ function DetailOptModal({
   const [dosis, setDosis] = useState(data.pestisidaDosis || '');
   const [catatJadwal, setCatatJadwal] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [aiAssisting, setAiAssisting] = useState(false);
+
+  const assistWithAi = async () => {
+    setAiAssisting(true);
+    try {
+      const j = await api('/api/opt/diagnosa', 'POST', {
+        imageBase64: data.fotoGejala || '',
+        komoditas: data.komoditas || 'Padi',
+        gejala: `${data.namaOpt || ''} ${data.gejala || ''}`.trim(),
+        desa: data.desa || '',
+        luasHa: Number(data.luasTerdampakHa) || 0,
+        pelapor: actor,
+      });
+      const res = j.data;
+      if (res?.rekomendasiCepat) {
+        setRekomendasi(
+          `[${res.source === 'GEMINI_AI' ? 'Saran AI' : 'Sistem Pakar'} · ${res.confidence}%] ${res.rekomendasiCepat}`
+        );
+      }
+      if (res?.pestisidaDosis) setDosis(res.pestisidaDosis);
+      showSuccess('Rekomendasi AI Siap', 'Silakan periksa atau sesuaikan sebelum disimpan ke petani.');
+    } catch (e: any) {
+      showError('Gagal Meminta Saran AI', e.message);
+    } finally {
+      setAiAssisting(false);
+    }
+  };
 
   const doPatch = async (payload: any, msg: string) => {
     setBusy(true);
@@ -684,7 +867,18 @@ function DetailOptModal({
 
         {isPplOrAdmin && data.status !== 'SELESAI' && (
           <div className="p-3 rounded-2xl border border-sky-200 bg-sky-50 space-y-2">
-            <div className="font-bold text-sky-900">Tindak Lanjut Petugas PPL</div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-sky-900">Tindak Lanjut Petugas PPL</div>
+              <button
+                type="button"
+                disabled={aiAssisting}
+                onClick={assistWithAi}
+                className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-bold inline-flex items-center gap-1 text-[11px] disabled:opacity-50"
+              >
+                {aiAssisting ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                <span>{aiAssisting ? 'Menganalisa...' : 'Bantu Solusi AI'}</span>
+              </button>
+            </div>
             <textarea
               rows={2}
               placeholder="Rekomendasi pengendalian (hayati / kimia / sanitasi lahan)..."

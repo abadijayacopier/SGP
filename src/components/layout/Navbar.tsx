@@ -178,19 +178,27 @@ export default function Navbar() {
 
   useEffect(() => {
     if (pathname === '/login') return;
-    fetch('/api/notifikasi')
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success) {
-          setNotifData({
-            counts: json.counts,
-            alerts: json.alerts || [],
-            auditLogs: json.auditLogs || [],
-          });
-        }
-      })
-      .catch(() => {});
-  }, [pathname]);
+    const params = new URLSearchParams();
+    if (activeUser?.role) params.set('role', activeUser.role);
+    if (activeUser?.petaniId) params.set('petaniId', activeUser.petaniId);
+    const loadNotif = () => {
+      fetch(`/api/notifikasi?${params.toString()}`, { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((json) => {
+          if (json.success) {
+            setNotifData({
+              counts: json.counts,
+              alerts: json.alerts || [],
+              auditLogs: json.auditLogs || [],
+            });
+          }
+        })
+        .catch(() => {});
+    };
+    loadNotif();
+    const timer = setInterval(loadNotif, 60000);
+    return () => clearInterval(timer);
+  }, [pathname, activeUser?.role, activeUser?.petaniId]);
 
   // Sembunyikan Navbar pada halaman portal Login dan Mode Lapangan (Field Maps PWA)
   if (pathname === '/login' || pathname === '/field-maps' || pathname?.startsWith('/field-maps')) {
@@ -479,7 +487,9 @@ export default function Navbar() {
                             <div className="flex items-start gap-2.5">
                               <span
                                 className={`mt-0.5 w-2 h-2 rounded-full shrink-0 ${
-                                  al.severity === 'warning'
+                                  al.severity === 'danger'
+                                    ? 'bg-rose-600 animate-pulse'
+                                    : al.severity === 'warning'
                                     ? 'bg-amber-500'
                                     : al.severity === 'success'
                                     ? 'bg-emerald-500'

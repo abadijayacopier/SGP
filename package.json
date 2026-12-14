@@ -13,6 +13,7 @@
     "postinstall": "node scripts/prepare-env.js && prisma generate"
   },
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "@prisma/client": "^6.4.1",
     "clsx": "^2.1.1",
     "leaflet": "^1.9.4",

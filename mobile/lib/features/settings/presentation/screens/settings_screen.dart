@@ -5,6 +5,7 @@ import '../../../../core/services/biometric_auth_service.dart';
 import '../../../../core/services/app_preferences_service.dart';
 import '../../../../core/services/app_update_service.dart';
 import '../../../../core/services/bluetooth_printer_service.dart';
+import '../../../../core/services/notification_service.dart';
 import '../../../../core/services/server_config_service.dart';
 import '../../../../core/services/sync_service.dart';
 import '../../../sync/presentation/screens/sync_screen.dart';
@@ -27,6 +28,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _bioEnabled = false;
   String _defaultMapLayer = 'google_hybrid';
   bool _showOwnerLabels = true;
+  bool _notificationsEnabled = true;
   int _cachedPetaniCount = 0;
   int _pendingSurveyCount = 0;
   String _installedVersionText = 'v1.3.0 (Build 4)';
@@ -53,6 +55,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _bioEnabled = bioEn;
         _defaultMapLayer = AppPreferencesService.instance.defaultMapLayer;
         _showOwnerLabels = AppPreferencesService.instance.showOwnerLabels;
+        _notificationsEnabled = AppPreferencesService.instance.notificationsEnabled;
         _cachedPetaniCount = petaniCount;
         _pendingSurveyCount = pendingCount;
         _installedVersionText = 'v${ver.versionName} (Build ${ver.buildNumber})';
@@ -246,6 +249,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
               ),
             ],
+          ]),
+
+          const SizedBox(height: 18),
+          _buildSectionTitle('NOTIFIKASI & PERINGATAN DINI'),
+          _buildCardWrapper([
+            SwitchListTile(
+              activeThumbColor: AppColors.primary,
+              secondary: _buildIconBox(Icons.notifications_active_outlined, AppColors.danger),
+              title: const Text('Notifikasi Peringatan Dini HP', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+              subtitle: const Text(
+                'Tampilkan banner status bar untuk wabah OPT Darurat, Jadwal Tanam H-1 & Verifikasi BPP',
+                style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+              ),
+              value: _notificationsEnabled,
+              onChanged: (val) async {
+                if (val) {
+                  await NotificationService.instance.requestPermission();
+                }
+                await AppPreferencesService.instance.setNotificationsEnabled(val);
+                if (val) {
+                  NotificationService.instance.startPolling();
+                } else {
+                  NotificationService.instance.stopPolling();
+                }
+                if (mounted) setState(() => _notificationsEnabled = val);
+              },
+            ),
+            const Divider(height: 1, indent: 64),
+            ListTile(
+              leading: _buildIconBox(Icons.notification_important_outlined, AppColors.accentAmber),
+              title: const Text('Uji Notifikasi Status Bar HP', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+              subtitle: const Text(
+                'Kirim notifikasi tes untuk memastikan suara & banner peringatan aktif di HP ini',
+                style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+              ),
+              trailing: const Icon(Icons.send_rounded, color: AppColors.primary, size: 20),
+              onTap: () async {
+                final ok = await NotificationService.instance.sendTestNotification();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        ok
+                            ? 'Notifikasi tes terkirim! Periksa bar notifikasi di bagian atas layar HP.'
+                            : 'Izin notifikasi belum aktif. Aktifkan izin notifikasi di pengaturan Android.',
+                      ),
+                      backgroundColor: ok ? AppColors.primary : AppColors.danger,
+                    ),
+                  );
+                }
+              },
+            ),
           ]),
 
           const SizedBox(height: 18),

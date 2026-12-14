@@ -5,6 +5,7 @@ import '../../../../core/services/sync_service.dart';
 import '../../../../core/services/auth_session_service.dart';
 import '../../../../core/services/weather_service.dart';
 import '../../../../core/services/app_update_service.dart';
+import '../../../../core/services/notification_service.dart';
 import '../../../gis_mapping/presentation/screens/field_map_screen.dart';
 import '../../../pupuk/presentation/screens/kartu_tani_screen.dart';
 import '../../../pupuk/presentation/screens/riwayat_tebus_screen.dart';
@@ -26,7 +27,7 @@ class GojekStyleHomeScreen extends StatefulWidget {
   State<GojekStyleHomeScreen> createState() => _GojekStyleHomeScreenState();
 }
 
-class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
+class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with WidgetsBindingObserver {
   int _currentNavIndex = 0;
   int _pendingSurveys = 0;
   int _unreadNotifCount = 0;
@@ -57,12 +58,41 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NotificationService.instance.unreadCountNotifier.addListener(_onUnreadNotifChanged);
     _loadAllDashboardData();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await NotificationService.instance.requestPermission();
+      NotificationService.instance.startPolling();
       if (mounted) {
         AppUpdateService.instance.checkForUpdate(context);
       }
     });
+  }
+
+  void _onUnreadNotifChanged() {
+    if (mounted) {
+      setState(() {
+        _unreadNotifCount = NotificationService.instance.unreadCountNotifier.value;
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      NotificationService.instance.checkNow(triggerSystemNotif: true);
+      _loadOptPeringatan();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    NotificationService.instance.unreadCountNotifier.removeListener(_onUnreadNotifChanged);
+    NotificationService.instance.stopPolling();
+    super.dispose();
   }
 
   Future<void> _loadAllDashboardData({bool useGpsForWeather = false}) async {
@@ -138,14 +168,10 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> {
   }
 
   Future<void> _loadNotifCounts() async {
-    try {
-      final res = await ApiClient.instance.get('/notifikasi');
-      if (res.statusCode == 200 && res.data is Map && res.data['success'] == true) {
-        final counts = res.data['counts'] as Map<String, dynamic>?;
-        final total = (counts?['totalUnread'] as num?)?.toInt() ?? 0;
-        if (mounted) setState(() => _unreadNotifCount = total);
-      }
-    } catch (_) {}
+    await NotificationService.instance.checkNow(triggerSystemNotif: true);
+    if (mounted) {
+      setState(() => _unreadNotifCount = NotificationService.instance.unreadCountNotifier.value);
+    }
   }
 
   Future<void> _loadLahanStats() async {

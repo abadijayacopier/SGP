@@ -6,11 +6,11 @@ const GITHUB_REPO = 'abadijayacopier/SGP';
 
 // Fallback info jika GitHub Releases belum memiliki rilis atau sedang rate-limit
 const FALLBACK_VERSION = {
-  latestVersion: '1.1.0',
-  buildNumber: 2,
+  latestVersion: '1.7.0',
+  buildNumber: 11,
   apkUrl: `https://github.com/${GITHUB_REPO}/releases/latest/download/SGP-Lembeyan-Release.apk`,
   releaseNotes:
-    'Pembaruan SGP Lembeyan Mobile: Peta Hybrid & Roadmap ala Google Maps, pencarian toko/tempat sekitar Lembeyan, label pemilik & detail klik sawah, login sidik jari, cuaca live, dan pembaruan otomatis langsung di dalam aplikasi.',
+    'Pembaruan SGP Lembeyan Mobile v1.7.0: Smart OPT AI Scanner (analisa foto daun/hama berbasis Gemini AI Vision + Sistem Pakar), Notifikasi Peringatan Dini Wabah OPT & Pengingat Jadwal Tanam langsung di status bar Android.',
   forceUpdate: false,
   fileSizeBytes: 0,
   publishedAt: new Date().toISOString(),

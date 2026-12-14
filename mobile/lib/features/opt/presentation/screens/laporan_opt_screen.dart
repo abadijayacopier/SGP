@@ -188,11 +188,11 @@ class _LaporanOptScreenState extends State<LaporanOptScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.primaryDark,
+        backgroundColor: const Color(0xFF0F766E),
         foregroundColor: Colors.white,
         onPressed: _openCreateSheet,
-        icon: const Icon(Icons.add_a_photo_outlined),
-        label: const Text('Lapor OPT', style: TextStyle(fontWeight: FontWeight.w700)),
+        icon: const Icon(Icons.document_scanner_rounded),
+        label: const Text('Scan AI & Lapor OPT', style: TextStyle(fontWeight: FontWeight.w700)),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: AppColors.danger))
@@ -383,6 +383,8 @@ class _LaporanOptScreenState extends State<LaporanOptScreen> {
     double? lng;
     String foto = '';
     bool saving = false;
+    bool scanningAi = false;
+    Map<String, dynamic>? aiResult;
 
     try {
       final r = await ApiClient.instance.get('/petani');
@@ -398,163 +400,332 @@ class _LaporanOptScreenState extends State<LaporanOptScreen> {
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSt) => Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Lapor Serangan Hama / Penyakit (OPT)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 10),
-                if (petaniList.isNotEmpty)
+        builder: (ctx, setSt) {
+          final katalogItems = <Map<String, dynamic>>[..._katalog];
+          if (katalogItems.every((k) => k['nama'].toString() != namaOpt)) {
+            katalogItems.insert(0, {'kategori': kategoriOpt, 'nama': namaOpt, 'komoditas': komoditas});
+          }
+
+          Future<void> runAiScan() async {
+            if (foto.isEmpty && gejalaCtrl.text.trim().isEmpty) {
+              _snack('Ambil foto gejala atau tulis gejala terlebih dahulu.', error: true);
+              return;
+            }
+            setSt(() => scanningAi = true);
+            try {
+              final r = await ApiClient.instance.post('/opt/diagnosa', data: {
+                'imageBase64': foto,
+                'komoditas': komoditas,
+                'gejala': gejalaCtrl.text.trim(),
+                'desa': desaCtrl.text.trim(),
+                'luasHa': double.tryParse(luasCtrl.text) ?? 0,
+                'pelapor': _actor,
+              });
+              final body = r.data as Map<String, dynamic>;
+              if (body['success'] != true || body['data'] is! Map) {
+                throw Exception(body['error'] ?? 'Analisa AI gagal');
+              }
+              final res = Map<String, dynamic>.from(body['data'] as Map);
+              setSt(() {
+                aiResult = res;
+                final aiOpt = res['namaOpt']?.toString().trim() ?? '';
+                if (aiOpt.isNotEmpty) {
+                  final match = _katalog.firstWhere(
+                    (k) => k['nama'].toString().toLowerCase() == aiOpt.toLowerCase(),
+                    orElse: () => {},
+                  );
+                  if (match.isNotEmpty) {
+                    namaOpt = match['nama'].toString();
+                    kategoriOpt = match['kategori']?.toString() ?? 'HAMA';
+                  } else {
+                    namaOpt = aiOpt;
+                    kategoriOpt = res['kategoriOpt']?.toString() ?? 'HAMA';
+                  }
+                }
+                final aiTingkat = res['tingkatSerangan']?.toString() ?? '';
+                if (['RINGAN', 'SEDANG', 'BERAT', 'PUSO'].contains(aiTingkat)) {
+                  tingkat = aiTingkat;
+                }
+                if (gejalaCtrl.text.trim().isEmpty && (res['ringkasanGejala']?.toString().isNotEmpty ?? false)) {
+                  gejalaCtrl.text = res['ringkasanGejala'].toString();
+                }
+              });
+            } catch (e) {
+              _snack(_extractError(e), error: true);
+            } finally {
+              setSt(() => scanningAi = false);
+            }
+          }
+
+          Uint8List? previewBytes;
+          if (foto.contains(',')) {
+            try {
+              previewBytes = base64Decode(foto.split(',').last);
+            } catch (_) {}
+          }
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Scan AI & Lapor Serangan OPT', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 10),
+                  // Smart OPT AI Scanner Panel
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySurface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.primaryBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.auto_awesome, size: 18, color: Color(0xFF0F766E)),
+                            SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Smart OPT AI Scanner (Gemini Vision)',
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.primaryDark),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        const Text(
+                          'Foto daun/batang terserang lalu ketuk Analisa AI untuk deteksi jenis hama, tingkat serangan & solusi cepat.',
+                          style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(backgroundColor: Colors.white),
+                              onPressed: () async {
+                                final f = await _pickCompressedPhoto();
+                                if (f != null) setSt(() => foto = f);
+                              },
+                              icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                              label: Text(foto.isEmpty ? 'Ambil Foto Gejala' : 'Ganti Foto', style: const TextStyle(fontSize: 12)),
+                            ),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF0F766E),
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: scanningAi ? null : runAiScan,
+                              icon: scanningAi
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Icon(Icons.document_scanner_rounded, size: 16),
+                              label: Text(scanningAi ? 'Menganalisa...' : 'Analisa AI OPT', style: const TextStyle(fontSize: 12)),
+                            ),
+                          ],
+                        ),
+                        if (previewBytes != null) ...[
+                          const SizedBox(height: 8),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.memory(previewBytes, height: 130, width: double.infinity, fit: BoxFit.cover),
+                          ),
+                        ],
+                        if (aiResult != null) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: AppColors.primaryBorder),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Indikasi: ${aiResult!['namaOpt']}',
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.primaryDark),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primarySurface,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        '${aiResult!['confidence'] ?? 75}% · ${aiResult!['source'] == 'GEMINI_AI' ? 'Gemini AI' : 'Pakar BPP'}',
+                                        style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: AppColors.primaryDark),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Solusi: ${aiResult!['rekomendasiCepat'] ?? '-'}',
+                                  style: const TextStyle(fontSize: 11, color: AppColors.textMain, height: 1.35),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Dosis: ${aiResult!['pestisidaDosis'] ?? '-'}',
+                                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF0F766E)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (petaniList.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      value: petaniId,
+                      isExpanded: true,
+                      decoration: _deco('Pilih Petani (opsional)'),
+                      items: petaniList.take(250).map((p) {
+                        return DropdownMenuItem(
+                          value: p['id'].toString(),
+                          child: Text('${p['nama']} · Desa ${p['desa'] ?? '-'}', overflow: TextOverflow.ellipsis),
+                        );
+                      }).toList(),
+                      onChanged: (v) {
+                        final f = petaniList.firstWhere((e) => e['id'].toString() == v, orElse: () => {});
+                        setSt(() {
+                          petaniId = v;
+                          if (f.isNotEmpty) {
+                            namaCtrl.text = f['nama']?.toString() ?? '';
+                            desaCtrl.text = f['desa']?.toString() ?? '';
+                          }
+                        });
+                      },
+                    ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: namaCtrl, decoration: _deco('Nama Petani *'))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: desaCtrl, decoration: _deco('Desa *'))),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
-                    value: petaniId,
+                    value: namaOpt,
                     isExpanded: true,
-                    decoration: _deco('Pilih Petani (opsional)'),
-                    items: petaniList.take(250).map((p) {
+                    decoration: _deco('Jenis OPT'),
+                    items: katalogItems.map((k) {
                       return DropdownMenuItem(
-                        value: p['id'].toString(),
-                        child: Text('${p['nama']} · Desa ${p['desa'] ?? '-'}', overflow: TextOverflow.ellipsis),
+                        value: k['nama'].toString(),
+                        child: Text('[${k['kategori']}] ${k['nama']}', overflow: TextOverflow.ellipsis),
                       );
                     }).toList(),
                     onChanged: (v) {
-                      final f = petaniList.firstWhere((e) => e['id'].toString() == v, orElse: () => {});
+                      final hit = katalogItems.firstWhere((k) => k['nama'] == v, orElse: () => {});
                       setSt(() {
-                        petaniId = v;
-                        if (f.isNotEmpty) {
-                          namaCtrl.text = f['nama']?.toString() ?? '';
-                          desaCtrl.text = f['desa']?.toString() ?? '';
+                        namaOpt = v ?? namaOpt;
+                        if (hit.isNotEmpty) {
+                          kategoriOpt = hit['kategori']?.toString() ?? 'HAMA';
+                          komoditas = hit['komoditas']?.toString() ?? 'Padi';
                         }
                       });
                     },
                   ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(child: TextField(controller: namaCtrl, decoration: _deco('Nama Petani *'))),
-                    const SizedBox(width: 8),
-                    Expanded(child: TextField(controller: desaCtrl, decoration: _deco('Desa *'))),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  value: namaOpt,
-                  isExpanded: true,
-                  decoration: _deco('Jenis OPT'),
-                  items: _katalog.map((k) {
-                    return DropdownMenuItem(
-                      value: k['nama'].toString(),
-                      child: Text('[${k['kategori']}] ${k['nama']}', overflow: TextOverflow.ellipsis),
-                    );
-                  }).toList(),
-                  onChanged: (v) {
-                    final hit = _katalog.firstWhere((k) => k['nama'] == v, orElse: () => {});
-                    setSt(() {
-                      namaOpt = v ?? namaOpt;
-                      if (hit.isNotEmpty) {
-                        kategoriOpt = hit['kategori']?.toString() ?? 'HAMA';
-                        komoditas = hit['komoditas']?.toString() ?? 'Padi';
-                      }
-                    });
-                  },
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: tingkat,
-                        decoration: _deco('Tingkat'),
-                        items: const [
-                          DropdownMenuItem(value: 'RINGAN', child: Text('Ringan')),
-                          DropdownMenuItem(value: 'SEDANG', child: Text('Sedang')),
-                          DropdownMenuItem(value: 'BERAT', child: Text('Berat')),
-                          DropdownMenuItem(value: 'PUSO', child: Text('Puso')),
-                        ],
-                        onChanged: (v) => setSt(() => tingkat = v ?? tingkat),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: tingkat,
+                          decoration: _deco('Tingkat'),
+                          items: const [
+                            DropdownMenuItem(value: 'RINGAN', child: Text('Ringan')),
+                            DropdownMenuItem(value: 'SEDANG', child: Text('Sedang')),
+                            DropdownMenuItem(value: 'BERAT', child: Text('Berat')),
+                            DropdownMenuItem(value: 'PUSO', child: Text('Puso')),
+                          ],
+                          onChanged: (v) => setSt(() => tingkat = v ?? tingkat),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: 110,
-                      child: TextField(controller: luasCtrl, keyboardType: TextInputType.number, decoration: _deco('Luas (Ha)')),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(controller: gejalaCtrl, maxLines: 2, decoration: _deco('Gejala di lapangan')),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        try {
-                          final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
-                          setSt(() {
-                            lat = pos.latitude;
-                            lng = pos.longitude;
-                          });
-                        } catch (e) {
-                          _snack('Gagal ambil GPS: $e', error: true);
-                        }
-                      },
-                      icon: const Icon(Icons.my_location_rounded, size: 16),
-                      label: Text(lat == null ? 'Titik GPS Sawah' : 'GPS OK (${lat!.toStringAsFixed(4)})'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final f = await _pickCompressedPhoto();
-                        if (f != null) setSt(() => foto = f);
-                      },
-                      icon: const Icon(Icons.camera_alt_outlined, size: 16),
-                      label: Text(foto.isEmpty ? 'Foto Gejala' : 'Foto Siap'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryDark, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12)),
-                    onPressed: saving
-                        ? null
-                        : () async {
-                            setSt(() => saving = true);
-                            try {
-                              final r = await ApiClient.instance.post('/opt', data: {
-                                'petaniId': petaniId ?? '',
-                                'petaniNama': namaCtrl.text.trim(),
-                                'desa': desaCtrl.text.trim(),
-                                'komoditas': komoditas,
-                                'kategoriOpt': kategoriOpt,
-                                'namaOpt': namaOpt,
-                                'tingkatSerangan': tingkat,
-                                'luasTerdampakHa': double.tryParse(luasCtrl.text) ?? 0,
-                                'latitude': lat,
-                                'longitude': lng,
-                                'gejala': gejalaCtrl.text.trim(),
-                                'fotoGejala': foto,
-                                'pelaporNama': _actor,
-                                'pelaporRole': _user?.role.name.toUpperCase() ?? 'PETANI',
-                              });
-                              if (r.data['success'] != true) throw Exception(r.data['error'] ?? 'Gagal');
-                              if (ctx.mounted) Navigator.pop(ctx);
-                              _snack('Laporan OPT terkirim');
-                              await _loadData();
-                            } catch (e) {
-                              setSt(() => saving = false);
-                              _snack(_extractError(e), error: true);
-                            }
-                          },
-                    child: Text(saving ? 'Mengirim...' : 'Kirim Laporan OPT'),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 110,
+                        child: TextField(controller: luasCtrl, keyboardType: TextInputType.number, decoration: _deco('Luas (Ha)')),
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  TextField(controller: gejalaCtrl, maxLines: 2, decoration: _deco('Gejala di lapangan')),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+                        setSt(() {
+                          lat = pos.latitude;
+                          lng = pos.longitude;
+                        });
+                      } catch (e) {
+                        _snack('Gagal ambil GPS: $e', error: true);
+                      }
+                    },
+                    icon: const Icon(Icons.my_location_rounded, size: 16),
+                    label: Text(lat == null ? 'Ambil Titik GPS Sawah' : 'GPS OK (${lat!.toStringAsFixed(4)})'),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryDark, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12)),
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              setSt(() => saving = true);
+                              try {
+                                final r = await ApiClient.instance.post('/opt', data: {
+                                  'petaniId': petaniId ?? '',
+                                  'petaniNama': namaCtrl.text.trim(),
+                                  'desa': desaCtrl.text.trim(),
+                                  'komoditas': komoditas,
+                                  'kategoriOpt': kategoriOpt,
+                                  'namaOpt': namaOpt,
+                                  'tingkatSerangan': tingkat,
+                                  'luasTerdampakHa': double.tryParse(luasCtrl.text) ?? 0,
+                                  'latitude': lat,
+                                  'longitude': lng,
+                                  'gejala': gejalaCtrl.text.trim(),
+                                  'fotoGejala': foto,
+                                  'pelaporNama': _actor,
+                                  'pelaporRole': _user?.role.name.toUpperCase() ?? 'PETANI',
+                                });
+                                if (r.data['success'] != true) throw Exception(r.data['error'] ?? 'Gagal');
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                _snack('Laporan OPT terkirim');
+                                await _loadData();
+                              } catch (e) {
+                                setSt(() => saving = false);
+                                _snack(_extractError(e), error: true);
+                              }
+                            },
+                      child: Text(saving ? 'Mengirim...' : 'Kirim Laporan OPT'),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -634,6 +805,7 @@ class _LaporanOptScreenState extends State<LaporanOptScreen> {
     final dosisCtrl = TextEditingController(text: d['pestisidaDosis']?.toString() ?? '');
     bool catatJadwal = true;
     bool busy = false;
+    bool aiAssisting = false;
 
     await showModalBottomSheet(
       context: context,
@@ -718,7 +890,50 @@ class _LaporanOptScreenState extends State<LaporanOptScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Tindak Lanjut Petugas PPL', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0369A1))),
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text('Tindak Lanjut Petugas PPL', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0369A1))),
+                            ),
+                            TextButton.icon(
+                              onPressed: aiAssisting
+                                  ? null
+                                  : () async {
+                                      setSt(() => aiAssisting = true);
+                                      try {
+                                        final r = await ApiClient.instance.post('/opt/diagnosa', data: {
+                                          'imageBase64': d['fotoGejala']?.toString() ?? '',
+                                          'komoditas': d['komoditas']?.toString() ?? 'Padi',
+                                          'gejala': '${d['namaOpt'] ?? ''} ${d['gejala'] ?? ''}'.trim(),
+                                          'desa': d['desa']?.toString() ?? '',
+                                          'luasHa': (d['luasTerdampakHa'] as num?)?.toDouble() ?? 0,
+                                          'pelapor': _actor,
+                                        });
+                                        final res = r.data['data'] as Map<String, dynamic>?;
+                                        if (res != null) {
+                                          setSt(() {
+                                            final src = res['source'] == 'GEMINI_AI' ? 'Saran AI' : 'Sistem Pakar';
+                                            rekCtrl.text = '[$src · ${res['confidence'] ?? 75}%] ${res['rekomendasiCepat'] ?? ''}';
+                                            dosisCtrl.text = res['pestisidaDosis']?.toString() ?? dosisCtrl.text;
+                                          });
+                                          _snack('Rekomendasi AI terisi — silakan periksa sebelum simpan.');
+                                        }
+                                      } catch (e) {
+                                        _snack(_extractError(e), error: true);
+                                      } finally {
+                                        setSt(() => aiAssisting = false);
+                                      }
+                                    },
+                              icon: aiAssisting
+                                  ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2))
+                                  : const Icon(Icons.auto_awesome, size: 15, color: Color(0xFF0F766E)),
+                              label: Text(
+                                aiAssisting ? 'Analisa...' : 'Bantu AI',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF0F766E)),
+                              ),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 8),
                         TextField(controller: rekCtrl, maxLines: 2, decoration: _deco('Rekomendasi Pengendalian *')),
                         const SizedBox(height: 8),

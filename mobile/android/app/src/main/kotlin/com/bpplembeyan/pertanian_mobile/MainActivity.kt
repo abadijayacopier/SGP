@@ -2,6 +2,9 @@ package com.bpplembeyan.pertanian_mobile
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
@@ -11,6 +14,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -22,10 +27,13 @@ import java.util.UUID
 class MainActivity : FlutterFragmentActivity() {
     private val updaterChannel = "com.bpplembeyan.pertanian_mobile/updater"
     private val printerChannel = "com.bpplembeyan.pertanian_mobile/printer"
+    private val notifChannel = "com.bpplembeyan.pertanian_mobile/notifications"
     private val btPermissionRequestCode = 7021
+    private val notifPermissionRequestCode = 7022
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
     private var pendingBtPermissionResult: MethodChannel.Result? = null
+    private var pendingNotifPermissionResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -207,6 +215,50 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // 3. Channel Notifikasi Sistem Android (Peringatan Dini Wabah OPT & Pengingat Jadwal)
+        ensureNotificationChannels()
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, notifChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hasPermission" -> {
+                        result.success(hasNotificationPermission())
+                    }
+
+                    "requestPermission" -> {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                            result.success(true)
+                            return@setMethodCallHandler
+                        }
+                        if (hasNotificationPermission()) {
+                            result.success(true)
+                            return@setMethodCallHandler
+                        }
+                        pendingNotifPermissionResult?.success(false)
+                        pendingNotifPermissionResult = result
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            notifPermissionRequestCode
+                        )
+                    }
+
+                    "showNotification" -> {
+                        val id = call.argument<Int>("id") ?: (System.currentTimeMillis() % 100000).toInt()
+                        val title = call.argument<String>("title") ?: "SGP Lembeyan"
+                        val body = call.argument<String>("body") ?: ""
+                        val urgent = call.argument<Boolean>("urgent") ?: false
+                        try {
+                            showAndroidNotification(id, title, body, urgent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("NOTIF_ERROR", e.message, null)
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     override fun onRequestPermissionsResult(
@@ -219,7 +271,79 @@ class MainActivity : FlutterFragmentActivity() {
             val granted = hasBluetoothConnectPermission()
             pendingBtPermissionResult?.success(granted)
             pendingBtPermissionResult = null
+        } else if (requestCode == notifPermissionRequestCode) {
+            val granted = hasNotificationPermission()
+            pendingNotifPermissionResult?.success(granted)
+            pendingNotifPermissionResult = null
         }
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun ensureNotificationChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val emergencyChannel = NotificationChannel(
+                "sgp_opt_emergency",
+                "Peringatan Dini Wabah OPT (Darurat)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifikasi prioritas tinggi untuk peringatan dini serangan hama/penyakit OPT di desa."
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 300, 150, 300)
+            }
+            val generalChannel = NotificationChannel(
+                "sgp_general_alerts",
+                "Pengingat Jadwal & Aktivitas BPP",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Pengingat jadwal pemupukan/semprot H-1, verifikasi e-RDKK, dan stok kios."
+            }
+            manager.createNotificationChannel(emergencyChannel)
+            manager.createNotificationChannel(generalChannel)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun showAndroidNotification(id: Int, title: String, body: String, urgent: Boolean) {
+        if (!hasNotificationPermission()) return
+        ensureNotificationChannels()
+        val channelId = if (urgent) "sgp_opt_emergency" else "sgp_general_alerts"
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pendingIntent = if (launchIntent != null) {
+            PendingIntent.getActivity(this, id, launchIntent, pendingFlags)
+        } else null
+
+        val builder = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(if (urgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+
+        if (pendingIntent != null) {
+            builder.setContentIntent(pendingIntent)
+        }
+
+        NotificationManagerCompat.from(this).notify(id, builder.build())
     }
 
     private fun hasBluetoothConnectPermission(): Boolean {
