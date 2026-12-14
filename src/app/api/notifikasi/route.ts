@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ensureOptTables, getOptPeringatanList } from '@/lib/opt';
+import { queryAuditLogs } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -210,16 +211,33 @@ export async function GET(req: Request) {
       return true;
     });
 
-    // Susun Log Audit Aktivitas (Audit Trail Inspektorat)
+    // Susun Log Audit Aktivitas (Audit Trail Inspektorat — Gabungan Tabel Permanen audit_logs + Aktivitas Utama)
     const auditLogs: Array<{
       id: string;
       timestamp: string;
       actor: string;
       action: string;
       detail: string;
-      category: 'ERDKK' | 'PENYALURAN' | 'STOK_KIOS' | 'OPT';
+      category: string;
       href: string;
     }> = [];
+
+    try {
+      const persistent = await queryAuditLogs({ limit: 8 });
+      for (const pLog of persistent.logs) {
+        auditLogs.push({
+          id: pLog.id,
+          timestamp: pLog.createdAt,
+          actor: pLog.actor,
+          action: pLog.action,
+          detail: pLog.detail,
+          category: pLog.category,
+          href: pLog.href || '/audit-log',
+        });
+      }
+    } catch {
+      // Non-fatal
+    }
 
     for (const o of optPendingRows.slice(0, 4)) {
       auditLogs.push({

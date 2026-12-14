@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { recordAuditLog } from '@/lib/audit';
 
 export async function POST(request: Request) {
   try {
@@ -84,6 +85,18 @@ export async function POST(request: Request) {
       });
 
       return { stok: updatedStok, mutasi };
+    });
+
+    await recordAuditLog({
+      actor: petugas || 'Petugas KPL',
+      actorRole: 'KIOS',
+      action: `Input DO Masuk Pupuk (${stokItem.jenisPupuk})`,
+      category: 'STOK_KIOS',
+      targetId: stokItem.id,
+      targetLabel: stokItem.namaKios,
+      detail: `${stokItem.namaKios} menerima +${qty} Kg ${stokItem.jenisPupuk} (DO: ${nomorDo}, Distributor: ${namaDistributor || '-'}, Stok akhir: ${stokSesudah} Kg).`,
+      severity: 'INFO',
+      href: '/kios',
     });
 
     return NextResponse.json({ success: true, data: result }, { status: 201 });

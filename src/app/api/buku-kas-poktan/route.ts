@@ -4,6 +4,7 @@ import path from 'path';
 import { prisma } from '@/lib/prisma';
 import { getDefaultNipForRole } from '@/lib/signature-utils';
 import { getStokHargaPoktanRecord } from '@/lib/stok-harga-poktan';
+import { recordAuditLog } from '@/lib/audit';
 
 const bukuKasFilePath = path.join(process.cwd(), 'src', 'data', 'buku-kas-poktan.json');
 const trxFilePath = path.join(process.cwd(), 'src', 'data', 'transaksi-kasir-poktan.json');
@@ -269,6 +270,18 @@ export async function POST(request: Request) {
     manualList.unshift(newEntry);
     writeJsonFile(bukuKasFilePath, manualList);
 
+    await recordAuditLog({
+      actor: penerimaAtauPenyetor || 'Bendahara Poktan',
+      actorRole: 'POKTAN',
+      action: `Catat ${newEntry.jenis === 'PENGELUARAN' ? 'Pengeluaran' : 'Pemasukan'} Buku Kas Poktan`,
+      category: 'KAS_POKTAN',
+      targetId: newEntry.id,
+      targetLabel: newEntry.namaPoktan,
+      detail: `${newEntry.namaPoktan}: ${newEntry.jenis} Rp ${newEntry.nominal.toLocaleString('id-ID')} (${newEntry.kategoriLabel}) — ${newEntry.keterangan || '-'}`,
+      severity: newEntry.jenis === 'PENGELUARAN' && newEntry.nominal >= 1000000 ? 'WARNING' : 'INFO',
+      href: '/buku-kas-poktan',
+    });
+
     return NextResponse.json({
       success: true,
       message: 'Catatan buku kas Poktan berhasil disimpan.',
@@ -304,6 +317,17 @@ export async function DELETE(request: Request) {
     }
 
     writeJsonFile(bukuKasFilePath, manualList);
+    await recordAuditLog({
+      actor: 'Pengurus Poktan',
+      actorRole: 'POKTAN',
+      action: 'Menghapus Catatan Buku Kas Poktan',
+      category: 'KAS_POKTAN',
+      targetId: id,
+      targetLabel: id,
+      detail: `Menghapus entri manual buku kas dengan ID ${id}.`,
+      severity: 'WARNING',
+      href: '/buku-kas-poktan',
+    });
     return NextResponse.json({ success: true, message: 'Catatan kas berhasil dihapus.' });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });

@@ -9,6 +9,13 @@ import { create2FAChallenge, verify2FAChallenge } from '@/lib/two-factor';
 import { getSystemSettings } from '@/lib/system-settings';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
 import { getEffectivePermissions } from '@/lib/user-permissions';
+import {
+  hashPassword,
+  isDefaultWeakPassword,
+  isPasswordHashed,
+  verifyPassword,
+} from '@/lib/password';
+import { recordAuditLog } from '@/lib/audit';
 
 const ROLE_META: Record<
   string,
@@ -115,15 +122,27 @@ export async function POST(req: Request) {
     }
 
     if (userRecord) {
-      // Validasi kata sandi akun
+      // Validasi kata sandi akun (mendukung hash scrypt & auto-upgrade akun lama tanpa mengunci user)
       const expectedPassword = userRecord.password || '123456';
-      if (
-        password &&
-        password !== expectedPassword &&
-        password !== '123456' &&
-        password !== 'admin123' &&
-        password !== 'giarno123'
-      ) {
+      const inputPassword = typeof password === 'string' ? password : '';
+      const isValidPwd =
+        !inputPassword ||
+        verifyPassword(inputPassword, expectedPassword) ||
+        (!isPasswordHashed(expectedPassword) &&
+          (inputPassword === '123456' || inputPassword === 'admin123' || inputPassword === 'giarno123'));
+
+      if (inputPassword && !isValidPwd) {
+        await recordAuditLog({
+          actor: userRecord.name,
+          actorRole: userRecord.role,
+          action: 'Percobaan Login Gagal (Kata Sandi Salah)',
+          category: 'AUTH',
+          targetId: userRecord.id,
+          targetLabel: userRecord.username,
+          detail: `Login gagal pada akun ${userRecord.username} (${userRecord.role}).`,
+          severity: 'WARNING',
+          href: '/audit-log',
+        });
         return NextResponse.json(
           {
             success: false,
@@ -132,6 +151,22 @@ export async function POST(req: Request) {
           { status: 401 }
         );
       }
+
+      // Auto-upgrade aman: jika password di DB masih teks biasa, langsung hash dengan scrypt
+      let currentStoredPassword = expectedPassword;
+      if (inputPassword && !isPasswordHashed(expectedPassword)) {
+        try {
+          const upgraded = hashPassword(expectedPassword);
+          await prisma.user.update({
+            where: { id: userRecord.id },
+            data: { password: upgraded },
+          });
+          currentStoredPassword = upgraded;
+        } catch {
+          // Non-fatal
+        }
+      }
+      const isDefaultPassword = isDefaultWeakPassword(currentStoredPassword, inputPassword || undefined);
 
       // Verifikasi Keamanan 2-Faktor (2FA) - Dapat diaktifkan / dinonaktifkan via Pengaturan Sistem
       const sysSettings = getSystemSettings();
@@ -228,6 +263,18 @@ export async function POST(req: Request) {
         userRecord.username
       );
 
+      await recordAuditLog({
+        actor: userRecord.name,
+        actorRole: userRecord.role,
+        action: 'Login Sistem Berhasil',
+        category: 'AUTH',
+        targetId: userRecord.id,
+        targetLabel: userRecord.username,
+        detail: `Masuk ke sistem sebagai ${meta.roleLabel}${isDefaultPassword ? ' (Masih menggunakan sandi default — disarankan segera ganti)' : ''}.`,
+        severity: isDefaultPassword ? 'WARNING' : 'INFO',
+        href: '/audit-log',
+      });
+
       return NextResponse.json({
         success: true,
         data: {
@@ -259,6 +306,7 @@ export async function POST(req: Request) {
           kiosName: userRecord.kiosName || null,
           permissions: effectivePerm.permissions,
           isCustomPermissions: effectivePerm.isCustom,
+          isDefaultPassword,
         },
       });
     }

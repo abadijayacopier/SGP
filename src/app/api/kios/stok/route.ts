@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { recordAuditLog } from '@/lib/audit';
 
 export async function GET(request: Request) {
   try {
@@ -91,6 +92,18 @@ export async function POST(request: Request) {
       });
 
       return updated;
+    });
+
+    await recordAuditLog({
+      actor: petugas || 'Petugas Kios',
+      actorRole: 'KIOS',
+      action: `Stok Opname Fisik (${stokItem.jenisPupuk})`,
+      category: 'STOK_KIOS',
+      targetId: stokItem.id,
+      targetLabel: stokItem.namaKios,
+      detail: `${stokItem.namaKios}: stok ${stokItem.jenisPupuk} disesuaikan dari ${stokSebelum} Kg menjadi ${stokFisik} Kg (selisih ${selisih >= 0 ? '+' : ''}${selisih} Kg). Alasan: ${alasan || 'Opname rutin'}`,
+      severity: Math.abs(selisih) >= 100 ? 'WARNING' : 'INFO',
+      href: '/kios',
     });
 
     return NextResponse.json({ success: true, data: result, selisihKg: selisih });

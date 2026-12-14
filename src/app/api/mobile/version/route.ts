@@ -6,11 +6,11 @@ const GITHUB_REPO = 'abadijayacopier/SGP';
 
 // Fallback info jika GitHub Releases belum memiliki rilis atau sedang rate-limit
 const FALLBACK_VERSION = {
-  latestVersion: '1.7.0',
-  buildNumber: 11,
+  latestVersion: '1.8.0',
+  buildNumber: 12,
   apkUrl: `https://github.com/${GITHUB_REPO}/releases/latest/download/SGP-Lembeyan-Release.apk`,
   releaseNotes:
-    'Pembaruan SGP Lembeyan Mobile v1.7.0: Smart OPT AI Scanner (analisa foto daun/hama berbasis Gemini AI Vision + Sistem Pakar), Notifikasi Peringatan Dini Wabah OPT & Pengingat Jadwal Tanam langsung di status bar Android.',
+    'Pembaruan SGP Lembeyan Mobile v1.8.0: Modul LTT, Ubinan BPS (2,5x2,5 m) & Info Harga Gabah HPP Bulog, Stok Kios DO & Opname, Buku Kas Poktan Mobile, Smart OPT AI Scanner, Notifikasi Status Bar Android, Audit Trail Neon, dan Enkripsi Sandi Scrypt.',
   forceUpdate: false,
   fileSizeBytes: 0,
   publishedAt: new Date().toISOString(),

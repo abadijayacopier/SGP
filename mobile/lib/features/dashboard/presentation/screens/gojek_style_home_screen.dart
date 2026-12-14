@@ -13,6 +13,9 @@ import '../../../petani/presentation/screens/petani_list_screen.dart';
 import '../../../jadwal_tanam/presentation/screens/jadwal_tanam_screen.dart';
 import '../../../gapoktan/presentation/screens/gapoktan_puap_screen.dart';
 import '../../../opt/presentation/screens/laporan_opt_screen.dart';
+import '../../../ltt_ubinan/presentation/screens/ltt_ubinan_screen.dart';
+import '../../../kios/presentation/screens/stok_kios_screen.dart';
+import '../../../buku_kas/presentation/screens/buku_kas_poktan_screen.dart';
 import '../../../pengajuan/presentation/screens/pengajuan_erdkk_screen.dart';
 import '../../../notifikasi/presentation/screens/notifikasi_screen.dart';
 import '../../../sync/presentation/screens/sync_screen.dart';
@@ -1154,6 +1157,11 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with Widget
         {'title': 'Jadwal Tanam', 'icon': Icons.event_note_outlined, 'color': const Color(0xFF16A34A), 'screen': const JadwalTanamScreen()},
       if (can(AppPermissions.laporanOpt) || can(AppPermissions.tindakLanjutOpt))
         {'title': 'Lapor Hama', 'icon': Icons.bug_report_outlined, 'color': AppColors.danger, 'screen': const LaporanOptScreen()},
+      {'title': 'LTT & Ubinan', 'icon': Icons.agriculture_outlined, 'color': const Color(0xFF15803D), 'screen': const LttUbinanScreen()},
+      if (user?.role == UserRole.admin || user?.role == UserRole.kios || user?.role == UserRole.ppl)
+        {'title': 'Stok Kios DO', 'icon': Icons.warehouse_outlined, 'color': const Color(0xFFB45309), 'screen': const StokKiosScreen()},
+      if (user?.role == UserRole.admin || user?.role == UserRole.poktan || user?.role == UserRole.ppl || user?.role == UserRole.gapoktan)
+        {'title': 'Buku Kas', 'icon': Icons.account_balance_wallet_outlined, 'color': const Color(0xFF0F766E), 'screen': const BukuKasPoktanScreen()},
       if (!isGapoktan && hasGapoktan) gapoktanTile,
       {'title': 'Pengaturan', 'icon': Icons.settings_outlined, 'color': const Color(0xFF475569), 'screen': const SettingsScreen()},
     ];

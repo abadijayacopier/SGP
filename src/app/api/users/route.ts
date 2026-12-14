@@ -11,6 +11,8 @@ import {
   saveUserPermissions,
   deleteUserPermissions,
 } from '@/lib/user-permissions';
+import { hashPassword, isDefaultWeakPassword, isPasswordHashed } from '@/lib/password';
+import { recordAuditLog } from '@/lib/audit';
 
 export async function GET(req: Request) {
   try {
@@ -42,6 +44,9 @@ export async function GET(req: Request) {
         : getDefaultPermissionsForRole(u.role);
       return {
         ...u,
+        password: '', // Jangan pernah ekspos hash atau sandi mentah ke response API
+        isPasswordHashed: isPasswordHashed(u.password),
+        isDefaultPassword: isDefaultWeakPassword(u.password),
         nip: u.nip || getDefaultNipForRole(u.role, u.username),
         signatureUrl: u.signatureUrl || generateAutoSignatureSvg(u.name),
         stampUrl: u.stampUrl || generateOfficialStampSvg(u.role, u.kiosName || u.wilayah || ''),
@@ -99,8 +104,20 @@ export async function POST(req: Request) {
         wilayah: wilayah || 'Kecamatan Lembeyan',
         kiosName: kiosName || null,
         poktanId: poktanId || null,
-        password: password && password.trim() ? password.trim() : '123456',
+        password: hashPassword(password && password.trim() ? password.trim() : '123456'),
       },
+    });
+
+    await recordAuditLog({
+      actor: body.actor || 'Admin BPP',
+      actorRole: 'ADMIN_DINAS',
+      action: 'Menambahkan Akun Petugas Baru',
+      category: 'USER',
+      targetId: created.id,
+      targetLabel: created.username,
+      detail: `Akun ${created.name} (@${created.username}) sebagai ${created.role} berhasil dibuat dengan sandi terenkripsi.`,
+      severity: 'INFO',
+      href: '/users',
     });
 
     // Inisialisasi stok pupuk jika membuat akun Kios baru dan stok belum ada
@@ -214,6 +231,7 @@ export async function PATCH(req: Request) {
         success: true,
         data: {
           ...existingUser,
+          password: '',
           permissions: effectivePermissions,
           isCustomPermissions: isCustom,
         },
@@ -246,8 +264,20 @@ export async function PATCH(req: Request) {
         ...(wilayah !== undefined ? { wilayah: wilayah || null } : {}),
         ...(kiosName !== undefined ? { kiosName: kiosName || null } : {}),
         ...(poktanId !== undefined ? { poktanId: poktanId || null } : {}),
-        ...(password && password.trim() ? { password: password.trim() } : {}),
+        ...(password && password.trim() ? { password: hashPassword(password.trim()) } : {}),
       },
+    });
+
+    await recordAuditLog({
+      actor: body.actor || 'Admin BPP',
+      actorRole: 'ADMIN_DINAS',
+      action: password && password.trim() ? 'Mengubah Profil & Reset Sandi Petugas' : 'Mengubah Profil/Hak Akses Petugas',
+      category: 'USER',
+      targetId: updated.id,
+      targetLabel: updated.username,
+      detail: `Memperbarui akun ${updated.name} (@${updated.username}, peran ${updated.role}).`,
+      severity: password && password.trim() ? 'WARNING' : 'INFO',
+      href: '/users',
     });
 
     if (resetPermissionsToDefault === true) {

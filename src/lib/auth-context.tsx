@@ -46,7 +46,9 @@ export type RoleMenuIcon =
   | 'f6'
   | 'pengaturan'
   | 'gapoktan'
-  | 'opt';
+  | 'opt'
+  | 'ltt'
+  | 'audit';
 
 export interface RoleSubMenuItem {
   label: string;
@@ -113,6 +115,8 @@ export const ROLE_PERMISSIONS: Record<
       '/buku-kas-poktan',
       '/gapoktan',
       '/opt',
+      '/ltt-ubinan',
+      '/audit-log',
       '/cetak-f6',
       '/verifikasi',
       '/kepala-desa',
@@ -229,10 +233,22 @@ export const ROLE_PERMISSIONS: Record<
             description: 'Rekapitulasi serapan, ekspor Excel & PDF',
           },
           {
+            label: 'LTT, Ubinan & Harga Gabah',
+            href: '/ltt-ubinan',
+            iconName: 'ltt',
+            description: 'Luas Tambah Tanam, ubinan BPS 2,5x2,5m & HPP Bulog',
+          },
+          {
             label: 'Cetak SPJ Resmi Model F-6',
             href: '/cetak-f6',
             iconName: 'f6',
             description: 'Laporan bulanan resmi pengecer Pupuk Indonesia',
+          },
+          {
+            label: 'Audit Trail & Keamanan',
+            href: '/audit-log',
+            iconName: 'audit',
+            description: 'Log aktivitas permanen Neon & status enkripsi sandi',
           },
           {
             label: 'Manajemen Akun & RBAC',
@@ -280,6 +296,8 @@ export const ROLE_PERMISSIONS: Record<
       '/buku-kas-poktan',
       '/gapoktan',
       '/opt',
+      '/ltt-ubinan',
+      '/audit-log',
       '/cetak-f6',
       '/verifikasi',
       '/kepala-desa',
@@ -310,8 +328,10 @@ export const ROLE_PERMISSIONS: Record<
         label: 'Laporan & SPJ',
         iconName: 'laporan',
         children: [
+          { label: 'LTT, Ubinan & Harga Gabah', href: '/ltt-ubinan', iconName: 'ltt', description: 'Laporan tanam, sampel ubinan BPS & harga gabah' },
           { label: 'Laporan Teknis BPP', href: '/laporan', iconName: 'laporan', description: 'Rekapitulasi teknis pertanian' },
           { label: 'Cetak SPJ Model F-6', href: '/cetak-f6', iconName: 'f6', description: 'Dokumen SPJ F-6 bulanan' },
+          { label: 'Audit Trail & Keamanan', href: '/audit-log', iconName: 'audit', description: 'Riwayat aktivitas sistem & keamanan akun' },
         ],
       },
     ],
@@ -344,6 +364,7 @@ export const ROLE_PERMISSIONS: Record<
       '/buku-kas-poktan',
       '/gapoktan',
       '/opt',
+      '/ltt-ubinan',
       '/kepala-desa',
       '/editor-kartu-tani',
     ],
@@ -369,6 +390,7 @@ export const ROLE_PERMISSIONS: Record<
       },
       { label: 'Anggota & Petani', href: '/petani', iconName: 'petani' },
       { label: 'Pinjaman PUAP Gapoktan', href: '/gapoktan', iconName: 'gapoktan' },
+      { label: 'LTT & Harga Gabah', href: '/ltt-ubinan', iconName: 'ltt' },
       { label: 'Lapor Hama (OPT)', href: '/opt', iconName: 'opt' },
     ],
     canApproveDinas: false,
@@ -446,11 +468,12 @@ export const ROLE_PERMISSIONS: Record<
     description:
       'Khusus petani terdaftar: hanya melihat kuota pupuk milik sendiri, jadwal dosis pemupukan, peta sawah sendiri, dan mencetak Kartu Tani Digital / Kartu Lahan.',
     defaultPath: '/cek-kuota',
-    allowedPaths: ['/cek-kuota', '/peta', '/cetak-erdkk', '/cetak-kalender-tanam', '/pengajuan-erdkk-2027'],
+    allowedPaths: ['/cek-kuota', '/peta', '/cetak-erdkk', '/cetak-kalender-tanam', '/pengajuan-erdkk-2027', '/opt', '/ltt-ubinan'],
     menuItems: [
       { label: 'Cek Kuota & Kartu Tani', href: '/cek-kuota', iconName: 'cek-kuota' },
       { label: 'Formulir e-RDKK 2027', href: '/pengajuan-erdkk-2027', iconName: 'pengajuan' },
       { label: 'Peta Lahan Saya', href: '/peta', iconName: 'peta' },
+      { label: 'Harga Gabah & Panen', href: '/ltt-ubinan', iconName: 'ltt' },
       { label: 'Lapor Hama (OPT)', href: '/opt', iconName: 'opt' },
     ],
     canApproveDinas: false,

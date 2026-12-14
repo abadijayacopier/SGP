@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { hashPassword, verifyPassword } from '@/lib/password';
+import { recordAuditLog } from '@/lib/audit';
 
 export async function POST(req: Request) {
   try {
@@ -93,24 +95,37 @@ export async function POST(req: Request) {
       }
     }
 
-    // Periksa kata sandi lama
+    // Periksa kata sandi lama (mendukung scrypt hash maupun teks lama)
     const currentPassword = user.password || '123456';
-    if (oldPassword && oldPassword !== currentPassword && oldPassword !== '123456') {
+    if (oldPassword && !verifyPassword(oldPassword, currentPassword)) {
       return NextResponse.json(
         { success: false, error: 'Kata sandi saat ini (lama) tidak sesuai!' },
         { status: 400 }
       );
     }
 
-    // Update kata sandi baru
+    // Update kata sandi baru terenkripsi scrypt
+    const hashedNewPassword = hashPassword(newPassword);
     await prisma.user.update({
       where: { id: user.id },
-      data: { password: newPassword },
+      data: { password: hashedNewPassword },
+    });
+
+    await recordAuditLog({
+      actor: user.name,
+      actorRole: user.role,
+      action: 'Mengubah Kata Sandi Akun (Terenkripsi Scrypt)',
+      category: 'AUTH',
+      targetId: user.id,
+      targetLabel: user.username,
+      detail: `Kata sandi akun ${user.username} berhasil diperbarui dan diamankan dengan enkripsi scrypt.`,
+      severity: 'INFO',
+      href: '/audit-log',
     });
 
     return NextResponse.json({
       success: true,
-      message: 'Kata sandi berhasil diubah! Gunakan kata sandi baru untuk login selanjutnya.',
+      message: 'Kata sandi berhasil diubah & dienkripsi! Gunakan kata sandi baru untuk login selanjutnya.',
     });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

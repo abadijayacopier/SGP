@@ -38,6 +38,7 @@ import {
   Building2,
   Landmark,
   Bug,
+  Wheat,
 } from 'lucide-react';
 
 const ICON_MAP: Record<string, any> = {
@@ -59,6 +60,8 @@ const ICON_MAP: Record<string, any> = {
   pengaturan: Settings,
   gapoktan: Landmark,
   opt: Bug,
+  ltt: Wheat,
+  audit: ShieldCheck,
 };
 
 export default function Navbar() {
