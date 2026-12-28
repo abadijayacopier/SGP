@@ -492,39 +492,55 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with Widget
           onRefresh: () => _loadAllDashboardData(),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 1. TOP HEADER BAR & PENCARIAN PETANI
-                _buildTopSearchBar(user),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 680;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 1. TOP HEADER BAR & PENCARIAN PETANI
+                    _buildTopSearchBar(user),
 
-                const SizedBox(height: 14),
+                    const SizedBox(height: 12),
 
-                // 2. WIDGET CUACA PERTANIAN LIVE & SARAN PEMUPUKAN
-                _buildLiveWeatherCard(),
+                    // 2 & 3. CUACA + KUOTA/GAPOKTAN (2 kolom di tablet, bertumpuk di HP)
+                    if (isWide)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: _buildLiveWeatherCard(noOuterPadding: true)),
+                            const SizedBox(width: 12),
+                            Expanded(child: _buildNeonQuotaCard(user, noOuterPadding: true)),
+                          ],
+                        ),
+                      )
+                    else ...[
+                      _buildLiveWeatherCard(),
+                      const SizedBox(height: 12),
+                      _buildNeonQuotaCard(user),
+                    ],
 
-                const SizedBox(height: 14),
+                    if (_optPeringatan.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      _buildOptEarlyWarningBanner(),
+                    ],
 
-                // 3. KARTU KUOTA PUPUK REAL NEON
-                _buildNeonQuotaCard(user),
+                    const SizedBox(height: 12),
 
-                if (_optPeringatan.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _buildOptEarlyWarningBanner(),
-                ],
+                    // 4. GRID MENU UTAMA COMPACT & RESPONSIF (TANPA JARAK REGANG)
+                    _buildServiceGrid(user),
 
-                const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
-                // 4. GRID MENU UTAMA RAPI (TERMASUK PENGATURAN, TANPA MENU DUPLIKAT)
-                _buildServiceGrid(user),
+                    // 5. RINGKASAN STATISTIK LAHAN TERPETAKAN & STATUS SINKRONISASI NEON
+                    _buildNeonStatsCard(),
 
-                const SizedBox(height: 16),
-
-                // 5. RINGKASAN STATISTIK LAHAN TERPETAKAN & STATUS SINKRONISASI NEON
-                _buildNeonStatsCard(),
-
-                const SizedBox(height: 20),
-              ],
+                    const SizedBox(height: 20),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -535,26 +551,33 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with Widget
 
   Widget _buildTopSearchBar(AuthUser? user) {
     return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF064E3B), Color(0xFF047857), Color(0xFF0F766E)],
+        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
         children: [
           Row(
             children: [
               InkWell(
                 onTap: _openSettings,
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(22),
                 child: Container(
-                  width: 42,
-                  height: 42,
+                  width: 44,
+                  height: 44,
                   decoration: BoxDecoration(
-                    color: AppColors.primarySurface,
+                    color: Colors.white.withAlpha(35),
                     shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.primaryBorder),
+                    border: Border.all(color: Colors.white.withAlpha(90), width: 1.5),
                   ),
                   child: Icon(
                     user != null ? Icons.person : Icons.person_outline,
-                    color: AppColors.primaryDark,
+                    color: Colors.white,
                     size: 24,
                   ),
                 ),
@@ -566,72 +589,82 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with Widget
                   children: [
                     Text(
                       user != null ? 'Halo, ${user.name}' : 'SGP Lembeyan Mobile',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textMain),
+                      style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: Colors.white),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    Text(
-                      user != null ? user.roleLabel : 'BPP Kecamatan Lembeyan • Magetan',
-                      style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                    const SizedBox(height: 2),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withAlpha(30),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        user != null ? user.roleLabel : 'BPP Kecamatan Lembeyan • Magetan',
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.white),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ],
                 ),
               ),
-              IconButton(
-                icon: Badge(
-                  isLabelVisible: _unreadNotifCount > 0,
-                  label: Text('$_unreadNotifCount'),
-                  child: const Icon(Icons.notifications_outlined, color: AppColors.textMain),
-                ),
+              _headerActionBtn(
                 tooltip: 'Notifikasi BPP',
-                onPressed: () {
+                badgeCount: _unreadNotifCount,
+                icon: Icons.notifications_outlined,
+                onTap: () {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const NotifikasiScreen()))
                       .then((_) => _loadNotifCounts());
                 },
               ),
-              IconButton(
-                icon: Badge(
-                  isLabelVisible: _pendingSurveys > 0,
-                  label: Text('$_pendingSurveys'),
-                  child: const Icon(Icons.sync, color: AppColors.primary),
-                ),
+              const SizedBox(width: 6),
+              _headerActionBtn(
                 tooltip: 'Sinkronisasi Data Neon',
-                onPressed: () async {
+                badgeCount: _pendingSurveys,
+                icon: Icons.sync,
+                onTap: () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => const SyncScreen()));
                   _loadAllDashboardData();
                 },
               ),
-              IconButton(
-                icon: const Icon(Icons.settings_outlined, color: AppColors.textMain),
+              const SizedBox(width: 6),
+              _headerActionBtn(
                 tooltip: 'Pengaturan',
-                onPressed: _openSettings,
+                badgeCount: 0,
+                icon: Icons.settings_outlined,
+                onTap: _openSettings,
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           InkWell(
             onTap: () {
               Navigator.push(context, MaterialPageRoute(builder: (_) => const PetaniListScreen()));
             },
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(14),
             child: Container(
-              height: 44,
+              height: 42,
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 8, offset: Offset(0, 2))],
               ),
               child: const Row(
                 children: [
-                  Icon(Icons.search, color: AppColors.textMuted, size: 20),
+                  Icon(Icons.search, color: AppColors.primaryDark, size: 20),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Cari NIK atau nama petani e-RDKK Lembeyan...',
-                      style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                      style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  Icon(Icons.tune_rounded, color: AppColors.textMuted, size: 18),
                 ],
               ),
             ),
@@ -641,10 +674,41 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with Widget
     );
   }
 
-  Widget _buildLiveWeatherCard() {
+  Widget _headerActionBtn({
+    required String tooltip,
+    required int badgeCount,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: Colors.white.withAlpha(28),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Center(
+            child: Badge(
+              isLabelVisible: badgeCount > 0,
+              label: Text('$badgeCount', style: const TextStyle(fontSize: 9)),
+              child: Icon(icon, color: Colors.white, size: 20),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLiveWeatherCard({bool noOuterPadding = false}) {
+    final outerPad = noOuterPadding ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 16);
     if (_weatherLoading && _weather == null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: outerPad,
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -665,7 +729,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with Widget
 
     if (_weather == null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: outerPad,
         child: InkWell(
           onTap: () => _loadWeather(),
           borderRadius: BorderRadius.circular(18),
@@ -695,7 +759,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with Widget
     final Color statusColor = isTunda ? AppColors.danger : (isWaspada ? AppColors.accentAmber : AppColors.success);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: outerPad,
       child: InkWell(
         onTap: () => _showWeatherDetailSheet(w),
         borderRadius: BorderRadius.circular(18),
@@ -779,14 +843,14 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with Widget
     );
   }
 
-  Widget _buildNeonQuotaCard(AuthUser? user) {
+  Widget _buildNeonQuotaCard(AuthUser? user, {bool noOuterPadding = false}) {
     if (user?.role == UserRole.gapoktan) {
-      return _buildGapoktanHeroCard(user!);
+      return _buildGapoktanHeroCard(user!, noOuterPadding: noOuterPadding);
     }
     final bool isPetani = user?.role == UserRole.petani;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: noOuterPadding ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 16),
       child: Container(
         decoration: BoxDecoration(
           color: Colors.white,
@@ -909,7 +973,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with Widget
     return '${val < 0 ? "-" : ""}Rp $s';
   }
 
-  Widget _buildGapoktanHeroCard(AuthUser user) {
+  Widget _buildGapoktanHeroCard(AuthUser user, {bool noOuterPadding = false}) {
     final g = _gapoktanSummary;
     final ring = (g?['ringkasan'] as Map?) ?? {};
     final poktans = (g?['poktan'] as List?) ?? [];
@@ -921,7 +985,7 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with Widget
         (user.desa ?? '').replaceFirst(RegExp(r'^desa\s+', caseSensitive: false), '').trim();
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: noOuterPadding ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 16),
       child: InkWell(
         onTap: () {
           Navigator.push(context, MaterialPageRoute(builder: (_) => const GapoktanPuapScreen()))
@@ -1170,57 +1234,102 @@ class _GojekStyleHomeScreenState extends State<GojekStyleHomeScreen> with Widget
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(20),
-          boxShadow: const [BoxShadow(color: Color(0x0D000000), blurRadius: 8, offset: Offset(0, 3))],
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: const [BoxShadow(color: Color(0x0A000000), blurRadius: 10, offset: Offset(0, 3))],
         ),
-        child: GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: services.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 4,
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 4,
-            childAspectRatio: 0.88,
-          ),
-          itemBuilder: (context, index) {
-            final item = services[index];
-            final Color color = item['color'] as Color;
-            return InkWell(
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => item['screen'] as Widget),
-                ).then((_) => _loadAllDashboardData());
-              },
-              borderRadius: BorderRadius.circular(14),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: color.withAlpha(25),
-                      borderRadius: BorderRadius.circular(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.grid_view_rounded, size: 17, color: AppColors.primaryDark),
+                    SizedBox(width: 7),
+                    Text(
+                      'Layanan Utama',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.textMain),
                     ),
-                    child: Icon(item['icon'] as IconData, color: color, size: 24),
+                  ],
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySurface,
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    item['title'] as String,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textMain),
+                  child: Text(
+                    '${services.length} Menu',
+                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.primaryDark),
                   ),
-                ],
-              ),
-            );
-          },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final w = constraints.maxWidth;
+                final cols = w >= 860 ? 6 : (w >= 580 ? 5 : 4);
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: services.length,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 8,
+                    mainAxisExtent: 86,
+                  ),
+                  itemBuilder: (context, index) {
+                    final item = services[index];
+                    final Color color = item['color'] as Color;
+                    return InkWell(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => item['screen'] as Widget),
+                        ).then((_) => _loadAllDashboardData());
+                      },
+                      borderRadius: BorderRadius.circular(14),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: color.withAlpha(22),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: color.withAlpha(45)),
+                            ),
+                            child: Icon(item['icon'] as IconData, color: color, size: 23),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            item['title'] as String,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              height: 1.15,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textMain,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ],
         ),
       ),
     );
